@@ -1,5 +1,7 @@
 # Motion-Controlled 3D Fighting Game (prototype)
 
+**Repository:** https://github.com/Manthan0786/motion-fighting-game (default branch: `main`)
+
 See [PROJECT_SPEC.md](PROJECT_SPEC.md) for full scope. **Current phase:** Milestone 0 (Swift motion-tracker feasibility).
 
 ## Prerequisites (target Mac)

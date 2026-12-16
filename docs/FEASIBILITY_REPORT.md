@@ -88,6 +88,6 @@ A **2D-only fallback** would support a **reduced** prototype but would **not** s
 3. Implement camera switching, tracking-loss detection, calibration stub, and stabilize module layout under `MotionTracker.xcodeproj` (XcodeGen or native project) if required by the team.
 4. Install **Godot 4.x** when starting Milestone 3; no game work before tracker sign-off.
 
-## 8. Repository / remote note
+## 8. Repository
 
-Origin clone URL `https://origin.cursor.com/git/manthanbhardwaj4337/tmp-4d964e0bc5b3a9ba.git` failed on this host (**Origin token expired**). Work was committed locally under `~/Github/motion-fighting-game`; push after `origin auth login`.
+GitHub: https://github.com/Manthan0786/motion-fighting-game (`main` and `cursor/milestone-0-feasibility-b7b4` at commit `8d0c78e`).
