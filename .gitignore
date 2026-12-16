@@ -1,0 +1,6 @@
+.DS_Store
+motion-tracker/.build/
+motion-tracker/.swiftpm/
+*.xcuserstate
+xcuserdata/
+DerivedData/

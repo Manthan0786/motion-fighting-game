@@ -1,0 +1,15 @@
+{
+  "cameras" : [
+    {
+      "depthFormatSummary" : "macOS: supportedDepthDataFormats API unavailable on capture formats",
+      "deviceType" : "AVCaptureDeviceTypeBuiltInWideAngleCamera",
+      "displayName" : "MacBook Pro Camera",
+      "isContinuityiPhone" : false,
+      "modelID" : "MacBook Pro Camera",
+      "uniqueID" : "6C707041-05AC-0010-0008-000000000001"
+    }
+  ],
+  "macOSVersion" : "27.0.1",
+  "supported3DJointCount" : 17,
+  "vision3DAvailable" : true
+}
