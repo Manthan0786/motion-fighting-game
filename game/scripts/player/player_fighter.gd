@@ -1,6 +1,6 @@
 extends FighterBase
 
-@export var keyboard_only: bool = true
+@export var keyboard_only: bool = true  ## false = motion classifier drives attacks
 
 var _attack_cooldown: float = 0.0
 
