@@ -10,7 +10,14 @@
 | `tracking_state` | `ok`, `degraded`, `lost` |
 | `pose_mode` | `vision_3d`, `vision_2d_fallback` |
 
-Swift **motion-tracker** on branch `cursor/mtracker-udp-godot-align-b7b4` emits this schema and maps Vision keys (e.g. `human_left_shoulder_3D`) to rig landmarks (`left_shoulder`).
+Swift **motion-tracker** emits this schema and maps Vision keys (e.g. `human_left_shoulder_3D`) to rig landmarks (`left_shoulder`).
+
+### Seated / partial body
+
+- **UDP is never blocked** by UI warnings; pose packets still send at the normal Vision rate (subject to in-flight frame dropping only).
+- **Joints:** only landmarks Vision reports are included, each with `valid: true`. Undetected joints are **omitted** from the `joints` map (not zero-filled or dampened).
+- **Legs when seated:** hip/knee/ankle keys may be absent from JSON while shoulders/elbows/wrists continue to update.
+- **`tracking_state`:** stays `degraded` (not `lost`) when at least four upper-body arm landmarks are present, so Godot can still drive the torso/arms mirror while legs are out of frame.
 
 ## Smoke tests (tracker side)
 

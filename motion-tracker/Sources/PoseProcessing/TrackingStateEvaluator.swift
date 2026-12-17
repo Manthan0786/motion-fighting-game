@@ -33,6 +33,23 @@ struct TrackingStateEvaluator {
 
         let required = PoseRequiredJoints.stableKeys(for: PoseRequiredJoints.trackingMinimum)
         let missing = required.filter { !detectedJointKeys.contains($0) }
+        let legKeys = Set(PoseRequiredJoints.stableKeys(for: PoseRequiredJoints.legDominantTrackingLandmarks))
+        let upperKeys = PoseRequiredJoints.stableKeys(for: PoseRequiredJoints.upperBodyStreamingMinimum)
+        let upperDetected = upperKeys.filter { detectedJointKeys.contains($0) }.count
+        let missingNonLeg = missing.filter { !legKeys.contains($0) }
+
+        // Seated / cropped legs: keep streaming upper body at full rate with `degraded`, not `lost`.
+        if upperDetected >= 4, missingNonLeg.count <= 1 {
+            consecutiveLostFrames = 0
+            if missing.isEmpty {
+                return (.tracking, "Required landmarks present", [])
+            }
+            return (
+                .degraded,
+                "Upper body streaming; leg landmarks omitted when not detected",
+                missing
+            )
+        }
 
         if missing.count >= 3 {
             consecutiveLostFrames += 1

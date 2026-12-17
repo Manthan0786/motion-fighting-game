@@ -67,6 +67,15 @@ enum PoseRequiredJoints {
         .root, .spine, .centerShoulder, .leftHip, .rightHip, .leftAnkle, .rightAnkle,
     ]
 
+    /// Used so seated / desk framing does not downgrade to `lost` while arms are still tracked.
+    static let upperBodyStreamingMinimum: [VNHumanBodyPose3DObservation.JointName] = [
+        .leftShoulder, .rightShoulder, .leftElbow, .rightElbow, .leftWrist, .rightWrist,
+    ]
+
+    static let legDominantTrackingLandmarks: [VNHumanBodyPose3DObservation.JointName] = [
+        .leftHip, .rightHip, .leftKnee, .rightKnee, .leftAnkle, .rightAnkle,
+    ]
+
     static let calibrationMinimum: [VNHumanBodyPose3DObservation.JointName] = [
         .root, .leftHip, .rightHip, .centerShoulder, .leftShoulder, .rightShoulder,
         .leftAnkle, .rightAnkle,
