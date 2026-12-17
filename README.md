@@ -10,16 +10,25 @@ See [PROJECT_SPEC.md](PROJECT_SPEC.md) for full scope. **Current phase:** Milest
 - **Xcode** (recommended for GUI app, camera entitlements, and debugging) or Apple Command Line Tools + SwiftPM
 - Optional: Godot 4.x (not required for Milestone 0)
 
-## Motion tracker (Milestone 0)
+## Motion tracker
 
 ```bash
 cd motion-tracker
 swift build -c release
 .build/release/MotionTrackerProbe   # JSON: cameras + 3D joint list (no UI)
-.build/release/MotionTracker        # SwiftUI preview + 3D/2D pose overlay + metrics
+.build/release/MotionTracker        # SwiftUI app (Milestone 1+)
 ```
 
-Grant **Camera** when prompted. Select Mac built-in or Continuity iPhone (if listed), choose **3D** or **2D comparison** mode, stand full-body in frame, and read the performance panel (FPS, Vision ms, dropped frames).
+Grant **Camera** when prompted.
+
+**Milestone 1 app flow:**
+
+1. Choose **MacBook camera** or **iPhone (Continuity)** (refresh if iPhone was just connected).
+2. **Start preview** — debug skeleton overlay (color = tracking quality).
+3. **Calibrate neutral pose** (full body visible, arms relaxed).
+4. Optional: switch cameras while running; **2D comparison** mode is labeled separately from 3D.
+
+Coordinate details: [docs/POSE_COORDINATES.md](docs/POSE_COORDINATES.md).
 
 ### Xcode
 
