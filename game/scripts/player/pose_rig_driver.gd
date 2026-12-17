@@ -16,16 +16,21 @@ var _track_blend: float = 0.0
 var _idle_applied: bool = false
 
 func _ready() -> void:
+	call_deferred("_bind_skeleton")
+
+
+func _bind_skeleton() -> void:
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D
 	_calibration = get_node_or_null(calibration_path)
 	if _skeleton == null:
-		push_error("PoseRigDriver: missing Skeleton3D")
+		push_error("PoseRigDriver: missing Skeleton3D at %s" % String(skeleton_path))
 		return
 	for bone_name in PoseBoneMapRes.DIRECTION_BONES.keys():
 		var id := _skeleton.find_bone(bone_name)
 		if id >= 0:
 			_bone_ids[bone_name] = id
-	PoseBus.pose_received.connect(_on_pose)
+	if not PoseBus.pose_received.is_connected(_on_pose):
+		PoseBus.pose_received.connect(_on_pose)
 	_apply_idle_pose()
 
 func _process(delta: float) -> void:

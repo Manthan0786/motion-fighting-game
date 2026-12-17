@@ -20,28 +20,46 @@ var _cooldown_until: float = 0.0
 var _history = PoseMotionHistoryRes.new()
 
 func ingest(positions: Dictionary, time_s: float) -> Action:
-	_history.push(positions, time_s)
+	var action := detect_without_cooldown(positions, time_s)
 	last_action = Action.NONE
 	last_label = ""
+	if action == Action.NONE:
+		return Action.NONE
 	if time_s < _cooldown_until:
 		return Action.NONE
+	last_action = action
+	last_label = _label_for(action)
+	_cooldown_until = time_s + action_cooldown_s
+	return last_action
+
+
+func detect_without_cooldown(positions: Dictionary, time_s: float) -> Action:
+	_history.push(positions, time_s)
 	if _count_valid(positions) < min_valid_joints:
 		return Action.NONE
 	if _detect_block(positions):
-		last_action = Action.BLOCK
-		last_label = "block"
-	elif _detect_crouch(positions):
-		last_action = Action.CROUCH
-		last_label = "crouch"
-	elif _detect_kick(positions):
-		last_action = Action.KICK
-		last_label = "kick"
-	elif _detect_punch(positions):
-		last_action = Action.PUNCH
-		last_label = "punch"
-	if last_action != Action.NONE:
-		_cooldown_until = time_s + action_cooldown_s
-	return last_action
+		return Action.BLOCK
+	if _detect_crouch(positions):
+		return Action.CROUCH
+	if _detect_kick(positions):
+		return Action.KICK
+	if _detect_punch(positions):
+		return Action.PUNCH
+	return Action.NONE
+
+
+func _label_for(action: Action) -> String:
+	match action:
+		Action.PUNCH:
+			return "punch"
+		Action.KICK:
+			return "kick"
+		Action.BLOCK:
+			return "block"
+		Action.CROUCH:
+			return "crouch"
+		_:
+			return ""
 
 func _count_valid(positions: Dictionary) -> int:
 	return positions.size()

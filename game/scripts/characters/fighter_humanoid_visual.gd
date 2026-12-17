@@ -1,26 +1,40 @@
 extends Node3D
-## Readable procedural humanoid (skeleton + body meshes). Optional pose rig for motion fight.
+## CesiumMan mesh + internal PoseBoneMap skeleton; optional live pose rig.
+
+const MODEL_PATH: String = "res://assets/characters/cesium_man.glb"
+const RetargetRes = preload("res://scripts/characters/humanoid_bone_retarget.gd")
 
 @export var enable_pose_rig: bool = false
-@export var outfit_color: Color = Color(0.92, 0.92, 0.88)
-@export var skin_color: Color = Color(0.85, 0.72, 0.58)
-@export var accent_color: Color = Color(0.15, 0.15, 0.2)
+@export var outfit_color: Color = Color(0.94, 0.94, 0.9)
+@export var skin_color: Color = Color(0.78, 0.62, 0.5)
+@export var accent_color: Color = Color(0.2, 0.2, 0.24)
 
-var _sk: Skeleton3D
+var _pose_sk: Skeleton3D
+var _mesh_sk: Skeleton3D
+var _model_root: Node3D
 
 
 func _ready() -> void:
-	_sk = Skeleton3D.new()
-	_sk.name = "Skeleton3D"
-	add_child(_sk)
-	_build_bones(_sk)
-	_attach_body_meshes(_sk)
+	_build_pose_skeleton()
+	_load_display_model()
+	_tint_display_meshes()
+	_apply_fight_idle(_pose_sk)
+	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk)
 	if enable_pose_rig:
 		_wire_pose_rig()
 
 
+func _process(_delta: float) -> void:
+	if _pose_sk != null and _mesh_sk != null:
+		RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk)
+
+
 func get_skeleton() -> Skeleton3D:
-	return _sk
+	return _pose_sk
+
+
+func get_pose_skeleton() -> Skeleton3D:
+	return _pose_sk
 
 
 func _wire_pose_rig() -> void:
@@ -30,24 +44,96 @@ func _wire_pose_rig() -> void:
 	var driver := preload("res://scripts/player/pose_rig_driver.gd").new()
 	driver.name = "PoseRigDriver"
 	add_child(driver)
-	driver.skeleton_path = NodePath("../Skeleton3D")
+	driver.skeleton_path = NodePath("../PoseSkeleton")
 	driver.calibration_path = NodePath("../PoseCalibration")
 
 
-func _build_bones(sk: Skeleton3D) -> void:
+func _build_pose_skeleton() -> void:
+	_pose_sk = Skeleton3D.new()
+	_pose_sk.name = "PoseSkeleton"
+	add_child(_pose_sk)
 	var hips_y := 0.92
-	var hips := _add_bone(sk, "hips", -1, Vector3(0, hips_y, 0))
-	var spine := _add_bone(sk, "spine", hips, Vector3(0, 0.32, 0))
-	var neck := _add_bone(sk, "neck", spine, Vector3(0, 0.14, 0))
-	_add_bone(sk, "head", neck, Vector3(0, 0.16, 0))
-	var lua := _add_bone(sk, "left_upper_arm", spine, Vector3(-0.26, 0.02, 0))
-	_add_bone(sk, "left_forearm", lua, Vector3(-0.26, 0, 0))
-	var rua := _add_bone(sk, "right_upper_arm", spine, Vector3(0.26, 0.02, 0))
-	_add_bone(sk, "right_forearm", rua, Vector3(0.26, 0, 0))
-	var lul := _add_bone(sk, "left_upper_leg", hips, Vector3(-0.11, -0.4, 0))
-	_add_bone(sk, "left_lower_leg", lul, Vector3(0, -0.38, 0))
-	var rul := _add_bone(sk, "right_upper_leg", hips, Vector3(0.11, -0.4, 0))
-	_add_bone(sk, "right_lower_leg", rul, Vector3(0, -0.38, 0))
+	var hips := _add_bone(_pose_sk, "hips", -1, Vector3(0, hips_y, 0))
+	var spine := _add_bone(_pose_sk, "spine", hips, Vector3(0, 0.32, 0))
+	var neck := _add_bone(_pose_sk, "neck", spine, Vector3(0, 0.14, 0))
+	_add_bone(_pose_sk, "head", neck, Vector3(0, 0.16, 0))
+	var lua := _add_bone(_pose_sk, "left_upper_arm", spine, Vector3(-0.26, 0.02, 0))
+	_add_bone(_pose_sk, "left_forearm", lua, Vector3(-0.26, 0, 0))
+	var rua := _add_bone(_pose_sk, "right_upper_arm", spine, Vector3(0.26, 0.02, 0))
+	_add_bone(_pose_sk, "right_forearm", rua, Vector3(0.26, 0, 0))
+	var lul := _add_bone(_pose_sk, "left_upper_leg", hips, Vector3(-0.11, -0.4, 0))
+	_add_bone(_pose_sk, "left_lower_leg", lul, Vector3(0, -0.38, 0))
+	var rul := _add_bone(_pose_sk, "right_upper_leg", hips, Vector3(0.11, -0.4, 0))
+	_add_bone(_pose_sk, "right_lower_leg", rul, Vector3(0, -0.38, 0))
+
+
+func _load_display_model() -> void:
+	var packed: PackedScene = load(MODEL_PATH)
+	if packed == null:
+		push_error("FighterHumanoidVisual: missing %s" % MODEL_PATH)
+		return
+	_model_root = packed.instantiate() as Node3D
+	_model_root.name = "DisplayModel"
+	_model_root.scale = Vector3.ONE
+	_model_root.position = Vector3(0, -0.02, 0)
+	add_child(_model_root)
+	_mesh_sk = _find_skeleton(_model_root)
+	if _mesh_sk == null:
+		push_error("FighterHumanoidVisual: no Skeleton3D in model")
+
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var sk := _find_skeleton(child)
+		if sk != null:
+			return sk
+	return null
+
+
+func _tint_display_meshes() -> void:
+	if _model_root == null:
+		return
+	var body := _mat(outfit_color, 0.12)
+	var skin_mat := _mat(skin_color, 0.08)
+	var accent_mat := _mat(accent_color, 0.2)
+	for mesh_inst in _model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := mesh_inst as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(s, skin_mat if s == 0 else body)
+		if mi.mesh.get_surface_count() > 1:
+			mi.set_surface_override_material(1, accent_mat)
+
+
+func _mat(color: Color, metallic: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.metallic = metallic
+	m.roughness = 0.62
+	return m
+
+
+func _apply_fight_idle(sk: Skeleton3D) -> void:
+	_set_bone_euler(sk, "left_upper_arm", Vector3(deg_to_rad(-12), 0, deg_to_rad(-38)))
+	_set_bone_euler(sk, "right_upper_arm", Vector3(deg_to_rad(-12), 0, deg_to_rad(38)))
+	_set_bone_euler(sk, "left_forearm", Vector3(deg_to_rad(-42), 0, 0))
+	_set_bone_euler(sk, "right_forearm", Vector3(deg_to_rad(-42), 0, 0))
+	_set_bone_euler(sk, "spine", Vector3(deg_to_rad(4), 0, 0))
+	_set_bone_euler(sk, "left_upper_leg", Vector3(0, 0, deg_to_rad(-6)))
+	_set_bone_euler(sk, "right_upper_leg", Vector3(0, 0, deg_to_rad(6)))
+	_set_bone_euler(sk, "neck", Vector3(deg_to_rad(-6), 0, 0))
+
+
+func _set_bone_euler(sk: Skeleton3D, bone_name: String, euler: Vector3) -> void:
+	var id := sk.find_bone(bone_name)
+	if id < 0:
+		return
+	var base := sk.get_bone_rest(id).basis.get_rotation_quaternion()
+	var offset := Quaternion.from_euler(euler)
+	sk.set_bone_pose_rotation(id, base * offset)
 
 
 func _add_bone(sk: Skeleton3D, bone_name: String, parent: int, rest_offset: Vector3) -> int:
@@ -57,77 +143,3 @@ func _add_bone(sk: Skeleton3D, bone_name: String, parent: int, rest_offset: Vect
 		sk.set_bone_parent(id, parent)
 	sk.set_bone_rest(id, Transform3D(Basis.IDENTITY, rest_offset))
 	return id
-
-
-func _attach_body_meshes(sk: Skeleton3D) -> void:
-	_attach_on_bone(sk, "hips", _box_mesh(Vector3(0.42, 0.22, 0.26), outfit_color), Vector3(0, -0.02, 0))
-	_attach_on_bone(sk, "spine", _box_mesh(Vector3(0.44, 0.38, 0.24), outfit_color), Vector3(0, 0.14, 0))
-	_attach_on_bone(sk, "neck", _capsule_mesh(0.065, 0.12, skin_color), Vector3(0, 0.05, 0))
-	_attach_on_bone(sk, "head", _sphere_mesh(0.13, skin_color), Vector3(0, 0.12, 0))
-	_attach_on_bone(sk, "left_upper_arm", _capsule_mesh(0.07, 0.24, outfit_color), Vector3(-0.12, 0, 0), Vector3(0, 0, deg_to_rad(90)))
-	_attach_on_bone(sk, "left_forearm", _capsule_mesh(0.06, 0.22, outfit_color), Vector3(-0.12, 0, 0), Vector3(0, 0, deg_to_rad(90)))
-	_attach_on_bone(sk, "left_forearm", _box_mesh(Vector3(0.1, 0.06, 0.12), skin_color), Vector3(-0.26, 0, 0))
-	_attach_on_bone(sk, "right_upper_arm", _capsule_mesh(0.07, 0.24, outfit_color), Vector3(0.12, 0, 0), Vector3(0, 0, deg_to_rad(90)))
-	_attach_on_bone(sk, "right_forearm", _capsule_mesh(0.06, 0.22, outfit_color), Vector3(0.12, 0, 0), Vector3(0, 0, deg_to_rad(90)))
-	_attach_on_bone(sk, "right_forearm", _box_mesh(Vector3(0.1, 0.06, 0.12), skin_color), Vector3(0.26, 0, 0))
-	_attach_on_bone(sk, "left_upper_leg", _capsule_mesh(0.09, 0.36, accent_color), Vector3(0, -0.18, 0), Vector3(deg_to_rad(90), 0, 0))
-	_attach_on_bone(sk, "left_lower_leg", _capsule_mesh(0.08, 0.34, accent_color), Vector3(0, -0.17, 0), Vector3(deg_to_rad(90), 0, 0))
-	_attach_on_bone(sk, "left_lower_leg", _box_mesh(Vector3(0.14, 0.06, 0.22), skin_color), Vector3(0, -0.38, 0.04))
-	_attach_on_bone(sk, "right_upper_leg", _capsule_mesh(0.09, 0.36, accent_color), Vector3(0, -0.18, 0), Vector3(deg_to_rad(90), 0, 0))
-	_attach_on_bone(sk, "right_lower_leg", _capsule_mesh(0.08, 0.34, accent_color), Vector3(0, -0.17, 0), Vector3(deg_to_rad(90), 0, 0))
-	_attach_on_bone(sk, "right_lower_leg", _box_mesh(Vector3(0.14, 0.06, 0.22), skin_color), Vector3(0, -0.38, 0.04))
-
-
-func _attach_on_bone(
-	sk: Skeleton3D,
-	bone_name: String,
-	mesh_inst: MeshInstance3D,
-	local_pos: Vector3 = Vector3.ZERO,
-	local_rot: Vector3 = Vector3.ZERO,
-) -> void:
-	var bone_idx := sk.find_bone(bone_name)
-	if bone_idx < 0:
-		return
-	var att := BoneAttachment3D.new()
-	att.name = "Vis_%s_%d" % [bone_name, sk.get_child_count()]
-	att.bone_idx = bone_idx
-	mesh_inst.position = local_pos
-	mesh_inst.rotation = local_rot
-	att.add_child(mesh_inst)
-	sk.add_child(att)
-
-
-func _mat(color: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.72
-	return m
-
-
-func _box_mesh(size: Vector3, color: Color) -> MeshInstance3D:
-	var inst := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	inst.mesh = box
-	inst.material_override = _mat(color)
-	return inst
-
-
-func _capsule_mesh(radius: float, height: float, color: Color) -> MeshInstance3D:
-	var inst := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = radius
-	cap.height = height
-	inst.mesh = cap
-	inst.material_override = _mat(color)
-	return inst
-
-
-func _sphere_mesh(radius: float, color: Color) -> MeshInstance3D:
-	var inst := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = radius
-	sph.height = radius * 2.0
-	inst.mesh = sph
-	inst.material_override = _mat(color)
-	return inst

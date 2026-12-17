@@ -19,9 +19,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -180.0
-offset_top = -80.0
+offset_top = -110.0
 offset_right = 180.0
-offset_bottom = 80.0
+offset_bottom = 110.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -38,6 +38,10 @@ text = "Start fight (keyboard)"
 [node name="MotionFight" type="Button" parent="VBox"]
 layout_mode = 2
 text = "Motion fight (UDP + classifier)"
+
+[node name="Training" type="Button" parent="VBox"]
+layout_mode = 2
+text = "Training (live motion drills)"
 
 [node name="RigDebug" type="Button" parent="VBox"]
 layout_mode = 2

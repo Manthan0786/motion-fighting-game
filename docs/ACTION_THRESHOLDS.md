@@ -10,3 +10,5 @@ Deterministic geometry on calibrated normalized joints. Tune via `game/scripts/p
 | **Crouch** | Root/spine Δy ≤ `crouch_drop_min` (−0.12 m) vs recent median. |
 
 Debounce: `action_cooldown_s` (0.45 s) per action class. Pose quality: ≥ `min_valid_joints` (8) valid landmarks.
+
+**Training mode** (`pose_training_evaluator.gd`) reuses classifier geometry for punch/block (`detect_without_cooldown`) and adds neutral hold, arms-up, and step-left checks documented in that script.
