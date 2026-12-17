@@ -1,0 +1,11 @@
+extends Control
+
+func _ready() -> void:
+	$VBox/KeyboardFight.pressed.connect(_start_arena)
+	$VBox/RigDebug.pressed.connect(_start_rig)
+
+func _start_arena() -> void:
+	get_tree().change_scene_to_file("res://scenes/arena/arena.tscn")
+
+func _start_rig() -> void:
+	get_tree().change_scene_to_file("res://scenes/menus/rig_debug.tscn")

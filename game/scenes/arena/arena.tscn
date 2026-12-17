@@ -1,0 +1,75 @@
+[gd_scene load_steps=7 format=3 uid="uid://arena_main"]
+
+[ext_resource type="Script" path="res://scripts/arena/arena_controller.gd" id="1_ctrl"]
+[ext_resource type="Script" path="res://scripts/ui/fight_hud.gd" id="2_hud"]
+[ext_resource type="PackedScene" uid="uid://player_fighter" path="res://scenes/characters/player_fighter.tscn" id="3_player"]
+[ext_resource type="PackedScene" uid="uid://cpu_fighter" path="res://scenes/characters/cpu_fighter.tscn" id="4_cpu"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+size = Vector3(16, 0.2, 16)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
+size = Vector3(16, 0.2, 16)
+
+[node name="Arena" type="Node3D"]
+script = ExtResource("1_ctrl")
+
+[node name="Floor" type="StaticBody3D" parent="."]
+collision_layer = 1
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("BoxMesh_floor")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("BoxShape3D_floor")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.433, 0.25, 0, 0.5, 0.866, -0.5, -0.75, 0.433, 3, 6, 2)
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.866, 0.5, 0, -0.5, 0.866, 0, 5, 8)
+
+[node name="PlayerFighter" parent="." instance=ExtResource("3_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.1, 2)
+
+[node name="CpuFighter" parent="." instance=ExtResource("4_cpu")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2, 0.1, -2)
+
+[node name="FightHud" type="CanvasLayer" parent="."]
+script = ExtResource("2_hud")
+
+[node name="Top" type="HBoxContainer" parent="FightHud"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 16.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = 48.0
+
+[node name="PlayerHealth" type="ProgressBar" parent="FightHud/Top"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 100.0
+value = 100.0
+
+[node name="CpuHealth" type="ProgressBar" parent="FightHud/Top"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+max_value = 100.0
+value = 100.0
+
+[node name="RoundStatus" type="Label" parent="FightHud"]
+unique_name_in_owner = true
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -200.0
+offset_top = -40.0
+offset_right = 200.0
+grow_horizontal = 2
+text = "Fight! WASD move, J/K attack, L block, Esc pause"
+horizontal_alignment = 1

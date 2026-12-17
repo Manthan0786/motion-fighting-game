@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Motion Fighting Game"
 config/description="Local motion-controlled 3D fighting prototype"
-run/main_scene="res://scenes/menus/rig_debug.tscn"
+run/main_scene="res://scenes/menus/main_menu.tscn"
 config/features=PackedStringArray("4.4", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -15,6 +15,7 @@ config/icon="res://icon.svg"
 
 GameConfig="*res://scripts/core/game_config.gd"
 PoseBus="*res://scripts/pose/pose_bus.gd"
+RoundManager="*res://scripts/core/round_manager.gd"
 
 [display]
 

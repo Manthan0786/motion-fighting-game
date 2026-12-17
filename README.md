@@ -34,7 +34,9 @@ godot4 --headless --path . -s res://tests/test_pose_packet.gd
 godot4 --headless --path . -s res://tests/test_pose_bus.gd
 ```
 
-**M2 — pose protocol:** run the project (main scene: pose receiver debug). In another terminal:
+**M3 — rig response:** main scene `rig_debug.tscn` shows placeholder humanoid driven by UDP.
+
+**M2 — pose protocol:** In another terminal:
 
 ```bash
 python3 tools/protocol-test/send_pose.py --hz 30 --count 120
