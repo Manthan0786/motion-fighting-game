@@ -63,5 +63,5 @@ Wire joint names use Godot `PoseBoneMap` landmarks (`left_shoulder`, etc.). The 
 ## Synthetic testing
 
 - `tools/protocol-test/send_pose.py` — Godot reference sender
-- `tools/protocol-test/send_pose_packet.py` — same schema (validate with `--validate-only`)
+- `tools/protocol-test/send_pose_packet.py` — same schema (`--validate-only`)
 - `tools/protocol-test/validate_swift_packet.sh` — builds motion-tracker

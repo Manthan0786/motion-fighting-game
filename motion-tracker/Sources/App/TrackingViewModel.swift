@@ -162,7 +162,7 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
             sequence: udpSequence,
             captureTime: captureTime,
             sendTime: CACurrentMediaTime(),
-            cameraUniqueID: cameraUniqueID,
+            camera: resolvedSelectedDevice,
             pose: pose,
             calibrationApplied: applyCalibrationToUDP && calibration.profile != nil,
             calibratedProfile: calibration.profile
