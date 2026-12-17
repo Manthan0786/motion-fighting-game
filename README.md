@@ -2,44 +2,50 @@
 
 **Repository:** https://github.com/Manthan0786/motion-fighting-game (default branch: `main`)
 
-See [PROJECT_SPEC.md](PROJECT_SPEC.md) for full scope. **Current phase:** Milestone 1+ (stable tracker); see `docs/FEASIBILITY_REPORT.md` for Milestone 0.
+See [PROJECT_SPEC.md](PROJECT_SPEC.md) for full scope. Tracker M0–M1 + Godot gameplay M2–M6 on `main`.
 
 ## Prerequisites (target Mac)
 
 - macOS **14+** (Vision 3D body pose)
-- **Xcode** (recommended for GUI app, camera entitlements, and debugging) or Apple Command Line Tools + SwiftPM
-- Optional: Godot 4.x (not required for Milestone 0)
+- **Xcode** (recommended) or Apple Command Line Tools + SwiftPM
+- **Godot 4.4+** for `game/`
 
 ## Motion tracker
 
 ```bash
 cd motion-tracker
 swift build -c release
-.build/release/MotionTrackerProbe   # JSON: cameras + 3D joint list (no UI)
-.build/release/MotionTracker        # SwiftUI app (Milestone 1+)
+.build/release/MotionTrackerProbe
+.build/release/MotionTracker
 ```
 
-Grant **Camera** when prompted.
+1. Choose **MacBook** or **iPhone (Continuity)** camera → **Start preview**.
+2. **Calibrate neutral pose** (full body in frame).
+3. Enable **Stream pose to Godot (127.0.0.1:47777)** for live UDP.
 
-**Milestone 1 app flow:**
+Coordinates: [docs/POSE_COORDINATES.md](docs/POSE_COORDINATES.md). Protocol: [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md).
 
-1. Choose **MacBook camera** or **iPhone (Continuity)** (refresh if iPhone was just connected).
-2. **Start preview** — debug skeleton overlay (color = tracking quality).
-3. **Calibrate neutral pose** (full body visible, arms relaxed).
-4. Optional: switch cameras while running; **2D comparison** mode is labeled separately from 3D.
+```bash
+tools/protocol-test/validate_swift_packet.sh
+```
 
-Coordinate details: [docs/POSE_COORDINATES.md](docs/POSE_COORDINATES.md).
+## Game (Godot)
 
-**Milestone 2 — UDP to Godot**
+```bash
+cd game
+godot4 --path .
+```
 
-- Protocol: [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md) (`127.0.0.1:49377`)
-- Enable **Stream pose to Godot** in the tracker UI (or use `tools/protocol-test/send_pose_packet.py`)
-- Godot: open `game/project.godot`, run main scene `pose_debug.tscn`
+Main menu: rig debug, keyboard fight, motion fight. **F3** — latency overlay.
 
-### Xcode
+Synthetic UDP (no camera):
 
-Install Xcode from the App Store, then open `motion-tracker/Package.swift` (File → Open) or generate a project after installing [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `motion-tracker/project.yml` when added.
+```bash
+python3 tools/protocol-test/send_pose.py --hz 30 --count 120
+```
 
 ## Docs
 
-- [docs/FEASIBILITY_REPORT.md](docs/FEASIBILITY_REPORT.md) — Milestone 0 findings
+- [docs/FEASIBILITY_REPORT.md](docs/FEASIBILITY_REPORT.md)
+- [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md)
+- [docs/LATENCY_TESTING.md](docs/LATENCY_TESTING.md)

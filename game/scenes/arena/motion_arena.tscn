@@ -1,0 +1,17 @@
+[gd_scene load_steps=4 format=3 uid="uid://motion_arena"]
+
+[ext_resource type="PackedScene" uid="uid://arena_main" path="res://scenes/arena/arena.tscn" id="1_arena"]
+[ext_resource type="Script" path="res://scripts/networking/pose_udp_receiver.gd" id="2_udp"]
+[ext_resource type="Script" path="res://scripts/player/pose_combat_bridge.gd" id="3_bridge"]
+
+[node name="Arena" instance=ExtResource("1_arena")]
+
+[node name="PlayerFighter" parent="." index="3"]
+keyboard_only = false
+
+[node name="PoseCombat" type="Node" parent="."]
+script = ExtResource("3_bridge")
+player_path = NodePath("../PlayerFighter")
+
+[node name="Udp" type="Node" parent="."]
+script = ExtResource("2_udp")
