@@ -2,7 +2,6 @@ extends Node
 ## Global pose stream state for UI, rig, and diagnostics.
 
 signal pose_received(packet)
-signal tracking_timeout()
 signal packet_rejected(reason: String)
 
 var last_packet = null
