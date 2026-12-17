@@ -3,32 +3,61 @@ extends Node3D
 @onready var _status: Label = %Status
 @onready var _calibrate_btn: Button = %Calibrate
 
+var _packet_times: Array[float] = []
+
+
 func _ready() -> void:
-	PoseBus.pose_received.connect(_refresh)
+	PoseBus.pose_received.connect(_on_pose)
 	_calibrate_btn.pressed.connect(_on_calibrate)
+
 
 func _process(_delta: float) -> void:
 	_refresh(PoseBus.last_packet)
 
+
+func _on_pose(packet) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	_packet_times.append(t)
+	while _packet_times.size() > 0 and t - _packet_times[0] > 1.0:
+		_packet_times.pop_front()
+	_refresh(packet)
+
+
 func _refresh(packet) -> void:
-	var cal: Node = _find_calibration()
+	var cal := _find_calibration()
 	var cal_txt := "yes" if cal != null and cal.calibrated else "no"
 	var joints := 0
 	if packet != null:
 		joints = packet.joints.size()
-	_status.text = "seq=%s joints=%d cal=%s blend tracking via UDP" % [
+	var now_ns: int = Time.get_ticks_usec() * 1000
+	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
+	var rate_hz := float(_packet_times.size())
+	var gap_ms := 0.0
+	if PoseBus.last_receive_time_ns > 0:
+		gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
+	_status.text = (
+		"seq=%s joints=%d cal=%s\n"
+		+ "tracker=%s rate≈%.0f Hz gap=%.0fms\n"
+		+ "C = calibrate (stand neutral, full body)"
+	) % [
 		str(packet.seq) if packet != null else "-",
 		joints,
 		cal_txt,
+		"alive" if alive and gap_ms <= 250.0 else "stale/lost",
+		rate_hz,
+		gap_ms,
 	]
 
+
 func _on_calibrate() -> void:
-	var driver := $PlaceholderHumanoid/HumanoidVisual/PoseRigDriver
+	var driver := $RigAvatar/HumanoidVisual/PoseRigDriver
 	if driver != null:
 		driver.calibrate_from_last()
 
+
 func _find_calibration() -> Node:
-	return $PlaceholderHumanoid/HumanoidVisual/PoseCalibration
+	return $RigAvatar/HumanoidVisual/PoseCalibration
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_C:

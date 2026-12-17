@@ -1,0 +1,17 @@
+[gd_scene load_steps=2 format=3 uid="uid://rig_debug_avatar"]
+
+[ext_resource type="Script" path="res://scripts/characters/fighter_humanoid_visual.gd" id="1_visual"]
+
+[node name="RigDebugAvatar" type="Node3D"]
+
+[node name="HumanoidVisual" type="Node3D" parent="."]
+script = ExtResource("1_visual")
+enable_pose_rig = true
+outfit_color = Color(0.55, 0.62, 0.78, 1)
+skin_color = Color(0.92, 0.78, 0.62, 1)
+accent_color = Color(0.1, 0.22, 0.55, 1)
+
+[node name="RigCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.990268, 0.139173, 0, -0.139173, 0.990268, 0, 1.28, 2.45)
+fov = 38.0
+current = true
