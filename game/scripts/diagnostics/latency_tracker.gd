@@ -43,7 +43,7 @@ func _emit_stats() -> void:
 		p95 = sorted[p95_i]
 	var rate := 0.0
 	if _packet_times_s.size() >= 2:
-		var span := _packet_times_s.back() - _packet_times_s[0]
+		var span: float = _packet_times_s.back() - _packet_times_s[0]
 		if span > 0.0:
 			rate = float(_packet_times_s.size() - 1) / span
 	var fps := Engine.get_frames_per_second()

@@ -13,8 +13,8 @@ func _on_pose(packet) -> void:
 	]
 
 func _process(_delta: float) -> void:
-	var now_ns := Time.get_ticks_usec() * 1000
-	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
+	var now_s := Time.get_ticks_usec() / 1_000_000.0
+	var alive := PoseBus.tracker_alive(now_s, GameConfig.tracker_timeout_ms)
 	_stats.text = "accepted=%d rejected=%d tracker=%s" % [
 		PoseBus.packets_accepted,
 		PoseBus.packets_rejected,

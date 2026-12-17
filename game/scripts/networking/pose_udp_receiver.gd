@@ -44,11 +44,11 @@ func _process(_delta: float) -> void:
 func _handle_datagram(raw: PackedByteArray) -> void:
 	var text := raw.get_string_from_utf8()
 	var result: Dictionary = PosePacketParser.parse_json(text)
-	var now_ns: int = Time.get_ticks_usec() * 1000
+	var now_s: float = Time.get_ticks_usec() / 1_000_000.0
 	if not result.get("ok", false):
 		PoseBus._note_reject(str(result.get("reject_reason", "unknown")))
 		return
-	PoseBus.accept_packet(result["packet"], now_ns, GameConfig.stale_threshold_ms)
+	PoseBus.accept_packet(result["packet"], now_s, GameConfig.stale_threshold_ms)
 
 func _exit_tree() -> void:
 	stop_server()

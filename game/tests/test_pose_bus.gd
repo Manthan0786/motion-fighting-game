@@ -1,6 +1,6 @@
 extends SceneTree
 
-const PosePacketRes = preload("res://scripts/pose/pose_packet.gd") # pose_packet.gd
+const PosePacketRes = preload("res://scripts/pose/pose_packet.gd")
 const PoseBusRes = preload("res://scripts/pose/pose_bus.gd")
 
 func _initialize() -> void:
@@ -29,9 +29,9 @@ func _test_stale_reject() -> int:
 	var bus: Node = PoseBusRes.new()
 	var p = PosePacketRes.new()
 	p.seq = 1
-	p.capture_timestamp_ns = 0
-	var now_ns: int = 2_000_000_000
-	if bus.accept_packet(p, now_ns, 500.0):
+	p.capture_timestamp_s = 0.0
+	var now_s: float = 2.0
+	if bus.accept_packet(p, now_s, 500.0):
 		push_error("stale packet should reject")
 		return 1
 	return 0

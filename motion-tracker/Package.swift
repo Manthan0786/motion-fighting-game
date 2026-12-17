@@ -13,7 +13,7 @@ let package = Package(
             name: "MotionTracker",
             path: "Sources",
             exclude: ["Probe", "Resources"],
-            sources: ["App", "Camera", "PoseEstimation", "Diagnostics"],
+            sources: ["App", "Camera", "PoseEstimation", "Diagnostics", "Calibration", "PoseProcessing", "Networking"],
             swiftSettings: [
                 .swiftLanguageMode(.v5),
                 .unsafeFlags([
@@ -30,6 +30,7 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("CoreMedia"),
                 .linkedFramework("CoreVideo"),
+                .linkedFramework("Network"),
             ]
         ),
         .executableTarget(

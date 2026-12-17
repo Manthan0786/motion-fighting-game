@@ -16,7 +16,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		visible = _visible
 
 func _on_stats(median_ms: float, p95_ms: float, rate_hz: float, fps: float) -> void:
-	var alive := PoseBus.tracker_alive(Time.get_ticks_usec() * 1000, GameConfig.tracker_timeout_ms)
+	var alive := PoseBus.tracker_alive(Time.get_ticks_usec() / 1_000_000.0, GameConfig.tracker_timeout_ms)
 	_label.text = "Debug (F3)\nPose median=%.1f ms p95=%.1f ms\nRate=%.1f Hz  FPS=%.0f\nTracker=%s  rej=%d" % [
 		median_ms, p95_ms, rate_hz, fps,
 		"alive" if alive else "lost",

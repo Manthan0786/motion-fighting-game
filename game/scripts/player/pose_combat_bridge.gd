@@ -5,6 +5,7 @@ extends Node
 
 var _player: FighterBase
 const ClassifierRes = preload("res://scripts/pose/pose_action_classifier.gd")
+const JointNameNormalize = preload("res://scripts/pose/joint_name_normalize.gd")
 var _classifier = ClassifierRes.new()
 var _calibration: Node
 
@@ -47,4 +48,4 @@ func _positions_from_packet(packet) -> Dictionary:
 		if _calibration != null and _calibration.has_method("corrected_position"):
 			raw = _calibration.corrected_position(jname, raw)
 		out[jname] = raw
-	return out
+	return JointNameNormalize.expand_positions(out)

@@ -3,6 +3,7 @@ extends Node3D
 
 const PosePacketRes = preload("res://scripts/pose/pose_packet.gd")
 const PoseBoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
+const JointNameNormalize = preload("res://scripts/pose/joint_name_normalize.gd")
 
 @export var skeleton_path: NodePath = ^"../Skeleton3D"
 @export var calibration_path: NodePath = ^"../../PoseCalibration"
@@ -29,8 +30,8 @@ func _ready() -> void:
 	_apply_idle_pose()
 
 func _process(delta: float) -> void:
-	var now_ns: int = Time.get_ticks_usec() * 1000
-	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
+	var now_s: float = Time.get_ticks_usec() / 1_000_000.0
+	var alive := PoseBus.tracker_alive(now_s, GameConfig.tracker_timeout_ms)
 	var target := 1.0 if alive else 0.0
 	if PoseBus.last_packet != null:
 		var ts = PoseBus.last_packet.tracking_state
@@ -81,7 +82,7 @@ func _landmark_positions(packet) -> Dictionary:
 		if _calibration != null:
 			raw = _calibration.corrected_position(jname, raw)
 		out[jname] = raw
-	return out
+	return JointNameNormalize.expand_positions(out)
 
 func _direction_to_euler(_rest: Vector3, target: Vector3) -> Vector3:
 	var basis := Basis.looking_at(target, Vector3.UP)
