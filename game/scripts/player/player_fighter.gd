@@ -25,14 +25,14 @@ func _physics_process(delta: float) -> void:
 	input_dir = input_dir.normalized()
 	velocity = input_dir * move_speed
 	blocking = Input.is_action_pressed("kb_block")
-	if _attack_cooldown <= 0.0:
+	if keyboard_only and _attack_cooldown <= 0.0:
 		if Input.is_action_just_pressed("kb_punch"):
-			_start_attack(_punch_box, 0.45)
+			trigger_attack(_punch_box, 0.45)
 		elif Input.is_action_just_pressed("kb_kick"):
-			_start_attack(_kick_box, 0.55)
+			trigger_attack(_kick_box, 0.55)
 	super._physics_process(delta)
 
-func _start_attack(box: Area3D, cd: float) -> void:
+func trigger_attack(box: Area3D, cd: float) -> void:
 	_attack_cooldown = cd
 	if box.has_method("set_active"):
 		box.set_active(true)

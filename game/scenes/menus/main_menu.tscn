@@ -35,6 +35,10 @@ horizontal_alignment = 1
 layout_mode = 2
 text = "Start fight (keyboard)"
 
+[node name="MotionFight" type="Button" parent="VBox"]
+layout_mode = 2
+text = "Motion fight (UDP + classifier)"
+
 [node name="RigDebug" type="Button" parent="VBox"]
 layout_mode = 2
 text = "Rig debug (UDP pose)"
