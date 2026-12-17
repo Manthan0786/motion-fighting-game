@@ -1,0 +1,13 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+config/name="Motion Fighting Game"
+config/features=PackedStringArray("4.3", "Forward Plus")
+run/main_scene="res://scenes/menus/pose_debug.tscn"
+
+[autoload]
+PoseReceiver="*res://scripts/networking/pose_receiver.gd"
+
+[dotnet]
+project/assembly_name="Motion Fighting Game"

@@ -54,6 +54,7 @@ struct ContentView: View {
                     cameraSection
                     calibrationSection
                     posePipelineSection
+                    udpSection
                     controlButtons
                     trackingPanel
                     metricsPanel
@@ -211,6 +212,17 @@ struct ContentView: View {
                 .pickerStyle(.radioGroup)
                 Toggle("Debug skeleton joint labels", isOn: $model.showDebugSkeletonLabels)
             }
+        }
+    }
+
+    private var udpSection: some View {
+        GroupBox("UDP (Milestone 2)") {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Stream pose to Godot (127.0.0.1:49377)", isOn: $model.udpStreamingEnabled)
+                Toggle("Apply calibration normalization to packets", isOn: $model.applyCalibrationToUDP)
+                Text("Schema: docs/UDP_PROTOCOL.md").font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

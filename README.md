@@ -30,6 +30,12 @@ Grant **Camera** when prompted.
 
 Coordinate details: [docs/POSE_COORDINATES.md](docs/POSE_COORDINATES.md).
 
+**Milestone 2 — UDP to Godot**
+
+- Protocol: [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md) (`127.0.0.1:49377`)
+- Enable **Stream pose to Godot** in the tracker UI (or use `tools/protocol-test/send_pose_packet.py`)
+- Godot: open `game/project.godot`, run main scene `pose_debug.tscn`
+
 ### Xcode
 
 Install Xcode from the App Store, then open `motion-tracker/Package.swift` (File → Open) or generate a project after installing [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `motion-tracker/project.yml` when added.

@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import QuartzCore
 
 @MainActor
 final class TrackingViewModel: ObservableObject, CameraFrameSink {
@@ -10,6 +11,8 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
     @Published var activeCameraSource: CameraSourceChoice = .macBuiltIn
     @Published var poseMode: PoseStreamMode = .vision3D
     @Published var showDebugSkeletonLabels = true
+    @Published var udpStreamingEnabled = true
+    @Published var applyCalibrationToUDP = false
     @Published var errorMessage: String?
     @Published var lastPose: PoseProcessingResult?
     @Published var permissionGranted = false
@@ -21,8 +24,11 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
     let calibration = CalibrationSession()
 
     private let poseProcessor = BodyPoseProcessor()
+    private let udpSender = PoseUDPSender()
+    private var udpSequence: UInt64 = 0
     private var trackingEvaluator = TrackingStateEvaluator()
     private var wasRunningBeforeSwitch = false
+    private var heartbeatTimer: Timer?
 
     enum CameraSourceChoice: String, CaseIterable, Identifiable {
         case macBuiltIn = "MacBook camera"
@@ -60,6 +66,12 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
             Task { @MainActor in self?.errorMessage = message }
         }
         refreshCameras()
+        udpSender.start()
+    }
+
+    deinit {
+        heartbeatTimer?.invalidate()
+        udpSender.stop()
     }
 
     func refreshCameras() {
@@ -91,6 +103,7 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
                 try captureService.configure(device: info.device)
                 captureService.start()
                 trackingEvaluator.reset()
+                startHeartbeatIfNeeded()
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription
@@ -100,6 +113,61 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
 
     func stopCamera() {
         captureService.stop()
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = nil
+    }
+
+    private func startHeartbeatIfNeeded() {
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sendHeartbeatIfNeeded() }
+        }
+    }
+
+    private func sendHeartbeatIfNeeded() {
+        guard udpStreamingEnabled, captureService.isRunning else { return }
+        guard let device = resolvedSelectedDevice else { return }
+        guard lastPose == nil || lastPose?.trackingQuality == .lost else { return }
+        emitUDP(
+            pose: lastPose ?? emptyLostPose(),
+            cameraUniqueID: device.uniqueID,
+            captureTime: CACurrentMediaTime()
+        )
+    }
+
+    private func emptyLostPose() -> PoseProcessingResult {
+        PoseProcessingResult(
+            mode: .vision3D,
+            joints: [],
+            samples3D: [],
+            boneConnections: [],
+            jointCount: 0,
+            supportedJointNames: [],
+            processingSeconds: 0,
+            captureHostTime: CACurrentMediaTime(),
+            pipelineLatencySeconds: 0,
+            observationAvailable: false,
+            trackingQuality: .lost,
+            trackingDetail: "heartbeat",
+            missingRequiredJoints: [],
+            coordinateNotes: "",
+            heightEstimationNote: ""
+        )
+    }
+
+    private func emitUDP(pose: PoseProcessingResult, cameraUniqueID: String, captureTime: TimeInterval) {
+        guard udpStreamingEnabled else { return }
+        udpSequence += 1
+        let packet = PosePacketBuilder.make(
+            sequence: udpSequence,
+            captureTime: captureTime,
+            sendTime: CACurrentMediaTime(),
+            cameraUniqueID: cameraUniqueID,
+            pose: pose,
+            calibrationApplied: applyCalibrationToUDP && calibration.profile != nil,
+            calibratedProfile: calibration.profile
+        )
+        udpSender.send(packet)
     }
 
     func switchCameraSourceAndRestart() {
@@ -179,6 +247,9 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
                     processingSeconds: merged.processingSeconds,
                     pipelineSeconds: merged.pipelineLatencySeconds
                 )
+                if let device = self.resolvedSelectedDevice {
+                    self.emitUDP(pose: merged, cameraUniqueID: device.uniqueID, captureTime: merged.captureHostTime)
+                }
             }
         }
     }
