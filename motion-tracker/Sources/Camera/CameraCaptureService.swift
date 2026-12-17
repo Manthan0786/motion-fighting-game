@@ -20,6 +20,7 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published private(set) var depthAvailabilityNote = "—"
 
     weak var frameSink: CameraFrameSink?
+    var onDeviceDisconnected: ((String) -> Void)?
 
     let session = AVCaptureSession()
     private let sessionQueue = DispatchQueue(label: "camera.session", qos: .userInitiated)
@@ -29,6 +30,30 @@ final class CameraCaptureService: NSObject, ObservableObject {
     private var frameCounter = 0
     private var fpsWindowStart = TimeInterval(0)
     private var isProcessingFrame = false
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(deviceDisconnected(_:)),
+            name: .AVCaptureDeviceWasDisconnected,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func deviceDisconnected(_ notification: Notification) {
+        guard let device = notification.object as? AVCaptureDevice else { return }
+        sessionQueue.async {
+            self.stopLocked()
+            DispatchQueue.main.async {
+                self.onDeviceDisconnected?("Camera disconnected: \(device.localizedName). Select another source or reconnect.")
+            }
+        }
+    }
 
     func configure(device: AVCaptureDevice) throws {
         try sessionQueue.sync {

@@ -5,26 +5,67 @@ import Foundation
 @MainActor
 final class TrackingViewModel: ObservableObject, CameraFrameSink {
     @Published var cameras: [CameraDeviceInfo] = []
-    @Published var selectedCameraID: String?
+    @Published var selectedMacCameraID: String?
+    @Published var selectediPhoneCameraID: String?
+    @Published var activeCameraSource: CameraSourceChoice = .macBuiltIn
     @Published var poseMode: PoseStreamMode = .vision3D
+    @Published var showDebugSkeletonLabels = true
     @Published var errorMessage: String?
     @Published var lastPose: PoseProcessingResult?
     @Published var permissionGranted = false
+    @Published private(set) var trackingQuality: TrackingQuality = .lost
+    @Published private(set) var trackingDetail = "—"
 
     let captureService = CameraCaptureService()
     let metrics = PerformanceMetrics()
+    let calibration = CalibrationSession()
+
     private let poseProcessor = BodyPoseProcessor()
+    private var trackingEvaluator = TrackingStateEvaluator()
+    private var wasRunningBeforeSwitch = false
+
+    enum CameraSourceChoice: String, CaseIterable, Identifiable {
+        case macBuiltIn = "MacBook camera"
+        case continuityiPhone = "iPhone (Continuity)"
+
+        var id: String { rawValue }
+    }
+
+    var macCameras: [CameraDeviceInfo] {
+        cameras.filter { $0.category == .macBuiltIn }
+    }
+
+    var iPhoneCameras: [CameraDeviceInfo] {
+        cameras.filter { $0.isContinuityiPhone }
+    }
+
+    var resolvedSelectedDevice: CameraDeviceInfo? {
+        switch activeCameraSource {
+        case .macBuiltIn:
+            if let id = selectedMacCameraID {
+                return macCameras.first { $0.id == id }
+            }
+            return macCameras.first
+        case .continuityiPhone:
+            if let id = selectediPhoneCameraID {
+                return iPhoneCameras.first { $0.id == id }
+            }
+            return iPhoneCameras.first
+        }
+    }
 
     init() {
         captureService.frameSink = self
+        captureService.onDeviceDisconnected = { [weak self] message in
+            Task { @MainActor in self?.errorMessage = message }
+        }
         refreshCameras()
     }
 
     func refreshCameras() {
         cameras = CameraDiscovery.discoverCameras()
-        if selectedCameraID == nil {
-            selectedCameraID = cameras.first?.id
-        }
+        if selectedMacCameraID == nil { selectedMacCameraID = macCameras.first?.id }
+        if selectediPhoneCameraID == nil { selectediPhoneCameraID = iPhoneCameras.first?.id }
     }
 
     func requestCameraAccess() async {
@@ -39,16 +80,17 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
         Task {
             await requestCameraAccess()
             guard permissionGranted else { return }
-            guard let id = selectedCameraID,
-                  let info = cameras.first(where: { $0.id == id })
-            else {
-                errorMessage = "No camera selected."
+            guard let info = resolvedSelectedDevice else {
+                errorMessage = activeCameraSource == .continuityiPhone
+                    ? "No Continuity iPhone camera found. Connect iPhone or use MacBook camera."
+                    : "No Mac built-in camera found."
                 return
             }
             do {
                 metrics.reset()
                 try captureService.configure(device: info.device)
                 captureService.start()
+                trackingEvaluator.reset()
                 errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription
@@ -60,6 +102,33 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
         captureService.stop()
     }
 
+    func switchCameraSourceAndRestart() {
+        wasRunningBeforeSwitch = captureService.isRunning
+        stopCamera()
+        if wasRunningBeforeSwitch {
+            startSelectedCamera()
+        }
+    }
+
+    func applyHotCameraSwitch() {
+        guard captureService.isRunning else { return }
+        startSelectedCamera()
+    }
+
+    func startCalibration() {
+        guard let device = resolvedSelectedDevice else {
+            errorMessage = "Select a camera before calibration."
+            return
+        }
+        guard captureService.isRunning else {
+            errorMessage = "Start preview before calibration."
+            return
+        }
+        calibration.beginCapture(cameraUniqueID: device.uniqueID) { [weak self] in
+            self?.lastPose
+        }
+    }
+
     nonisolated func captureService(
         _ service: CameraCaptureService,
         didOutput sampleBuffer: CMSampleBuffer,
@@ -68,11 +137,47 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
         Task { @MainActor in
             metrics.updateCameraFPS(service.reportedFPS)
             guard metrics.beginPoseFrame() else { return }
-            poseProcessor.process(sampleBuffer: sampleBuffer, captureHostTime: hostTime, mode: poseMode) { result in
-                self.lastPose = result
+            poseProcessor.process(
+                sampleBuffer: sampleBuffer,
+                captureHostTime: hostTime,
+                mode: poseMode,
+                showDebugLabels: showDebugSkeletonLabels
+            ) { result in
+                let evaluated = self.trackingEvaluator.evaluate(
+                    observationAvailable: result.observationAvailable,
+                    detectedJointKeys: Set(result.samples3D.map(\.id)),
+                    mode: result.mode
+                )
+                let merged: PoseProcessingResult
+                if result.mode == .vision3D {
+                    self.trackingQuality = evaluated.0
+                    self.trackingDetail = evaluated.1
+                    merged = PoseProcessingResult(
+                        mode: result.mode,
+                        joints: result.joints,
+                        samples3D: result.samples3D,
+                        boneConnections: result.boneConnections,
+                        jointCount: result.jointCount,
+                        supportedJointNames: result.supportedJointNames,
+                        processingSeconds: result.processingSeconds,
+                        captureHostTime: result.captureHostTime,
+                        pipelineLatencySeconds: result.pipelineLatencySeconds,
+                        observationAvailable: result.observationAvailable,
+                        trackingQuality: evaluated.0,
+                        trackingDetail: evaluated.1,
+                        missingRequiredJoints: evaluated.2,
+                        coordinateNotes: result.coordinateNotes,
+                        heightEstimationNote: result.heightEstimationNote
+                    )
+                } else {
+                    self.trackingQuality = result.trackingQuality
+                    self.trackingDetail = result.trackingDetail
+                    merged = result
+                }
+                self.lastPose = merged
                 self.metrics.endPoseFrame(
-                    processingSeconds: result.processingSeconds,
-                    pipelineSeconds: result.pipelineLatencySeconds
+                    processingSeconds: merged.processingSeconds,
+                    pipelineSeconds: merged.pipelineLatencySeconds
                 )
             }
         }

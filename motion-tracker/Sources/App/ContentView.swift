@@ -46,64 +46,26 @@ struct ContentView: View {
 
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Motion Tracker — Milestone 0")
-                    .font(.title2.bold())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Motion Tracker — Milestone 1")
+                        .font(.title2.bold())
 
-                Picker("Camera", selection: $model.selectedCameraID) {
-                    ForEach(model.cameras) { cam in
-                        Text("\(cam.category.rawValue): \(cam.displayName)")
-                            .tag(Optional(cam.id))
+                    cameraSection
+                    calibrationSection
+                    posePipelineSection
+                    controlButtons
+                    trackingPanel
+                    metricsPanel
+                    posePanel
+
+                    if let error = model.errorMessage {
+                        Text(error).foregroundStyle(.red).font(.caption)
                     }
                 }
-                .onChange(of: model.selectedCameraID) { _, _ in
-                    model.stopCamera()
-                }
-
-                if let selected = model.cameras.first(where: { $0.id == model.selectedCameraID }) {
-                    GroupBox("Device metadata") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Name: \(selected.displayName)")
-                            Text("Model: \(selected.modelID)")
-                            Text("Unique ID: \(selected.uniqueID)")
-                            Text("AVFoundation type: \(selected.deviceType.rawValue)")
-                            Text("Continuity iPhone: \(selected.isContinuityiPhone ? "yes" : "no")")
-                            Text("Depth formats: \(model.captureService.depthAvailabilityNote)")
-                        }
-                        .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-
-                Picker("Pose pipeline", selection: $model.poseMode) {
-                    Text("3D — VNDetectHumanBodyPose3DRequest").tag(PoseStreamMode.vision3D)
-                    Text("2D comparison — VNDetectHumanBodyPoseRequest").tag(PoseStreamMode.vision2DComparison)
-                }
-                .pickerStyle(.radioGroup)
-
-                HStack {
-                    Button("Refresh cameras") { model.refreshCameras() }
-                    Button(model.captureService.isRunning ? "Stop" : "Start preview") {
-                        if model.captureService.isRunning {
-                            model.stopCamera()
-                        } else {
-                            model.startSelectedCamera()
-                        }
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }
-
-                metricsPanel
-                posePanel
-
-                if let error = model.errorMessage {
-                    Text(error).foregroundStyle(.red)
-                }
-
-                Spacer()
+                .padding()
             }
-            .padding()
-            .frame(minWidth: 360, maxWidth: 420)
+            .frame(minWidth: 380, maxWidth: 440)
 
             ZStack {
                 CameraPreviewRepresentable(session: model.captureService.session)
@@ -112,30 +74,181 @@ struct ContentView: View {
                     SkeletonOverlayView(
                         joints: pose.joints,
                         mode: pose.mode,
-                        connections: pose.boneConnections
+                        connections: pose.boneConnections,
+                        trackingQuality: model.trackingQuality
                     )
                 }
-                VStack {
-                    Text(model.poseMode.bannerTitle)
-                        .font(.caption.bold())
-                        .padding(6)
-                        .background(.black.opacity(0.6))
-                        .foregroundStyle(model.poseMode == .vision3D ? .green : .orange)
-                        .cornerRadius(6)
-                    Spacer()
-                }
-                .padding()
+                overlayBanners
             }
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(minWidth: 960, minHeight: 600)
         .onAppear { model.refreshCameras() }
+    }
+
+    private var overlayBanners: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Text(model.poseMode.bannerTitle)
+                    .font(.caption.bold())
+                Spacer()
+                trackingBadge
+            }
+            .padding(6)
+            .background(.black.opacity(0.65))
+            .cornerRadius(6)
+            Spacer()
+        }
+        .padding()
+    }
+
+    private var trackingBadge: some View {
+        Text(model.trackingQuality.displayName)
+            .font(.caption.bold())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(trackingColor.opacity(0.25))
+            .foregroundStyle(trackingColor)
+            .cornerRadius(4)
+    }
+
+    private var trackingColor: Color {
+        switch model.trackingQuality {
+        case .tracking: return .green
+        case .degraded: return .yellow
+        case .lost: return .red
+        }
+    }
+
+    private var cameraSection: some View {
+        GroupBox("Camera source") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Active source", selection: $model.activeCameraSource) {
+                    ForEach(TrackingViewModel.CameraSourceChoice.allCases) { choice in
+                        Text(choice.rawValue).tag(choice)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                .onChange(of: model.activeCameraSource) { _, _ in
+                    model.switchCameraSourceAndRestart()
+                }
+
+                if model.activeCameraSource == .macBuiltIn {
+                    if model.macCameras.isEmpty {
+                        Text("No Mac built-in camera detected.").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Picker("Mac device", selection: $model.selectedMacCameraID) {
+                            ForEach(model.macCameras) { cam in
+                                Text(cam.displayName).tag(Optional(cam.id))
+                            }
+                        }
+                        .onChange(of: model.selectedMacCameraID) { _, _ in model.applyHotCameraSwitch() }
+                    }
+                } else {
+                    if model.iPhoneCameras.isEmpty {
+                        Text("No Continuity iPhone detected. Use USB or wireless Continuity Camera, then Refresh.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Picker("iPhone device", selection: $model.selectediPhoneCameraID) {
+                            ForEach(model.iPhoneCameras) { cam in
+                                Text(cam.displayName).tag(Optional(cam.id))
+                            }
+                        }
+                        .onChange(of: model.selectediPhoneCameraID) { _, _ in model.applyHotCameraSwitch() }
+                    }
+                }
+
+                if let selected = model.resolvedSelectedDevice {
+                    deviceMetadata(selected)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func deviceMetadata(_ selected: CameraDeviceInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Name: \(selected.displayName)")
+            Text("Model: \(selected.modelID)")
+            Text("Unique ID: \(selected.uniqueID)")
+            Text("AVFoundation type: \(selected.deviceType.rawValue)")
+            Text("Continuity iPhone: \(selected.isContinuityiPhone ? "yes" : "no")")
+            Text("Depth: \(model.captureService.depthAvailabilityNote)")
+        }
+        .font(.caption)
+    }
+
+    private var calibrationSection: some View {
+        GroupBox("Calibration") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(model.calibration.statusMessage).font(.caption)
+                if model.calibration.phase == .capturing {
+                    ProgressView(value: model.calibration.progress)
+                }
+                HStack {
+                    Button("Calibrate neutral pose") { model.startCalibration() }
+                        .disabled(model.calibration.phase == .capturing || !model.captureService.isRunning)
+                    Button("Reset calibration") { model.calibration.reset() }
+                }
+                if let profile = model.calibration.profile {
+                    Text("Scale: \(String(format: "%.2f", profile.bodyScaleMeters)) m · joints: \(profile.jointNeutral.count)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var posePipelineSection: some View {
+        GroupBox("Pose pipeline") {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Mode", selection: $model.poseMode) {
+                    Text("3D — VNDetectHumanBodyPose3DRequest").tag(PoseStreamMode.vision3D)
+                    Text("2D comparison — VNDetectHumanBodyPoseRequest").tag(PoseStreamMode.vision2DComparison)
+                }
+                .pickerStyle(.radioGroup)
+                Toggle("Debug skeleton joint labels", isOn: $model.showDebugSkeletonLabels)
+            }
+        }
+    }
+
+    private var controlButtons: some View {
+        HStack {
+            Button("Refresh cameras") { model.refreshCameras() }
+            Button(model.captureService.isRunning ? "Stop preview" : "Start preview") {
+                if model.captureService.isRunning {
+                    model.stopCamera()
+                } else {
+                    model.startSelectedCamera()
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private var trackingPanel: some View {
+        GroupBox("Tracking status") {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Quality: \(model.trackingQuality.displayName)")
+                Text(model.trackingDetail).font(.caption)
+                if let pose = model.lastPose, !pose.missingRequiredJoints.isEmpty, pose.mode == .vision3D {
+                    Text("Missing required: \(pose.missingRequiredJoints.joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var metricsPanel: some View {
         GroupBox("Performance (internal pipeline)") {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
                 GridRow {
-                    Text("Camera FPS (measured)")
+                    Text("Camera FPS")
                     Text(String(format: "%.1f", model.metrics.cameraFPS))
                 }
                 GridRow {
@@ -143,7 +256,7 @@ struct ContentView: View {
                     Text(String(format: "%.1f", model.metrics.poseUpdatesPerSecond))
                 }
                 GridRow {
-                    Text("Vision processing (last / median / p95 ms)")
+                    Text("Vision (last / median / p95 ms)")
                     Text(String(
                         format: "%.1f / %.1f / %.1f",
                         model.metrics.lastProcessingMs,
@@ -152,7 +265,7 @@ struct ContentView: View {
                     ))
                 }
                 GridRow {
-                    Text("Capture callback → pose result (median / p95 ms)")
+                    Text("Callback → pose (median / p95 ms)")
                     Text(String(format: "%.1f / %.1f", model.metrics.medianPipelineMs, model.metrics.p95PipelineMs))
                 }
                 GridRow {
@@ -170,24 +283,32 @@ struct ContentView: View {
     }
 
     private var posePanel: some View {
-        GroupBox("Latest pose") {
+        GroupBox("Latest 3D landmarks") {
             VStack(alignment: .leading, spacing: 4) {
                 if let pose = model.lastPose {
-                    Text("Observation: \(pose.observationAvailable ? "yes" : "no")")
-                    Text("Joints in overlay: \(pose.jointCount)")
-                    Text(pose.coordinateNotes).fixedSize(horizontal: false, vertical: true)
+                    Text("Observation: \(pose.observationAvailable ? "yes" : "no") · joints: \(pose.jointCount)/\(pose.supportedJointNames.count)")
                     Text(pose.heightEstimationNote)
-                    if !pose.supportedJointNames.isEmpty {
-                        Text("Supported / available joint names (\(pose.supportedJointNames.count)): \(pose.supportedJointNames.joined(separator: ", "))")
-                            .fixedSize(horizontal: false, vertical: true)
+                    if !pose.samples3D.isEmpty, pose.mode == .vision3D {
+                        ForEach(pose.samples3D.prefix(8)) { sample in
+                            Text(String(
+                                format: "%@ (%.2f, %.2f, %.2f) m",
+                                sample.id,
+                                sample.rootRelativeTranslation.x,
+                                sample.rootRelativeTranslation.y,
+                                sample.rootRelativeTranslation.z
+                            ))
+                            .font(.caption2)
+                        }
+                        if pose.samples3D.count > 8 {
+                            Text("… \(pose.samples3D.count - 8) more joints").font(.caption2)
+                        }
                     }
+                    Text(pose.coordinateNotes).font(.caption2).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Start preview with a person in frame.")
                 }
             }
-            .font(.caption)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
-
 }
