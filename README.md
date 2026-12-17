@@ -2,13 +2,13 @@
 
 **Repository:** https://github.com/Manthan0786/motion-fighting-game (default branch: `main`)
 
-See [PROJECT_SPEC.md](PROJECT_SPEC.md) for full scope. **Current phase:** Milestone 0 (Swift motion-tracker feasibility).
+See [PROJECT_SPEC.md](PROJECT_SPEC.md) for full scope. **Current phase:** Godot gameplay milestones M2+ (motion tracker M0–M1 on macOS).
 
 ## Prerequisites (target Mac)
 
 - macOS **14+** (Vision 3D body pose)
 - **Xcode** (recommended for GUI app, camera entitlements, and debugging) or Apple Command Line Tools + SwiftPM
-- Optional: Godot 4.x (not required for Milestone 0)
+- **Godot 4.4+** (stable) for the `game/` project
 
 ## Motion tracker (Milestone 0)
 
