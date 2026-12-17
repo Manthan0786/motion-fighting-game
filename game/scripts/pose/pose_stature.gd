@@ -5,26 +5,68 @@ class_name PoseStature
 const MIN_LEG_VERTICAL: float = 0.42
 const MAX_KNEE_HIP_DROP: float = 0.28
 const MIN_FULL_BODY_JOINTS: int = 10
+const MIN_UPPER_JOINTS: int = 6
+
+const UPPER_REQUIRED: PackedStringArray = [
+	"left_shoulder", "right_shoulder", "left_wrist", "right_wrist", "spine", "head",
+]
+
 
 static func quality_report(positions: Dictionary) -> Dictionary:
 	var out := {
 		"ok": false,
 		"standing": false,
+		"seated": false,
 		"full_body": false,
-		"message": "Stand up — full body in frame",
+		"upper_body_ok": false,
+		"mode": "none",
+		"message": "Keep torso and hands in camera frame",
 	}
 	if positions.is_empty():
 		return out
 	out["full_body"] = positions.size() >= MIN_FULL_BODY_JOINTS
 	out["standing"] = is_standing(positions)
-	if not out["full_body"]:
-		out["message"] = "Stand back — show head to feet in camera"
-	elif not out["standing"]:
-		out["message"] = "Stand up (not seated) — hips above knees"
-	else:
+	out["seated"] = is_seated(positions)
+	out["upper_body_ok"] = upper_body_ok(positions)
+	if out["standing"] and out["full_body"]:
+		out["mode"] = "full"
 		out["message"] = ""
 		out["ok"] = true
+	elif out["upper_body_ok"]:
+		out["mode"] = "upper_body"
+		out["ok"] = true
+		if out["seated"]:
+			out["message"] = "Seated OK — keep torso and hands in frame"
+		else:
+			out["message"] = "Upper body visible — seated or partial frame OK"
+	else:
+		out["message"] = "Show shoulders, arms, and head in camera"
 	return out
+
+
+static func tracking_profile(positions: Dictionary) -> Dictionary:
+	return quality_report(positions)
+
+
+static func upper_body_ok(positions: Dictionary) -> bool:
+	var count := 0
+	for j in UPPER_REQUIRED:
+		if positions.has(j):
+			count += 1
+	return count >= MIN_UPPER_JOINTS
+
+
+static func is_seated(positions: Dictionary) -> bool:
+	if is_standing(positions):
+		return false
+	if positions.has("left_hip") and positions.has("left_knee"):
+		var drop: float = positions["left_hip"].y - positions["left_knee"].y
+		if drop < MAX_KNEE_HIP_DROP:
+			return true
+	if positions.has("left_hip") and positions.has("left_ankle"):
+		if positions["left_hip"].y - positions["left_ankle"].y < MIN_LEG_VERTICAL * 0.55:
+			return true
+	return upper_body_ok(positions) and not is_standing(positions)
 
 
 static func is_standing(positions: Dictionary) -> bool:
@@ -42,6 +84,10 @@ static func is_standing(positions: Dictionary) -> bool:
 
 
 static func is_neutral_relaxed(positions: Dictionary) -> bool:
+	return is_neutral_upper_body(positions, true)
+
+
+static func is_neutral_upper_body(positions: Dictionary, allow_seated_lap: bool = true) -> bool:
 	if not positions.has("left_wrist") or not positions.has("right_wrist"):
 		return false
 	if not positions.has("left_shoulder") or not positions.has("right_shoulder"):
@@ -50,12 +96,17 @@ static func is_neutral_relaxed(positions: Dictionary) -> bool:
 	var rw: Vector3 = positions["right_wrist"]
 	var ls: Vector3 = positions["left_shoulder"]
 	var rs: Vector3 = positions["right_shoulder"]
-	var hip_y: float = _ref_y(positions, ["root", "spine"], 1.0)
-	if lw.y > ls.y + 0.18 or rw.y > rs.y + 0.18:
+	if lw.y > ls.y + 0.22 or rw.y > rs.y + 0.22:
 		return false
-	if lw.y < hip_y - 0.35 or rw.y < hip_y - 0.35:
-		return false
-	return abs(lw.x - ls.x) < 0.45 and abs(rw.x - rs.x) < 0.45
+	var torso_y: float = _ref_y(positions, ["spine", "root"], 1.2)
+	if allow_seated_lap:
+		if lw.y < torso_y - 0.75 or rw.y < torso_y - 0.75:
+			return false
+	else:
+		var hip_y: float = _ref_y(positions, ["root", "spine"], 1.0)
+		if lw.y < hip_y - 0.35 or rw.y < hip_y - 0.35:
+			return false
+	return abs(lw.x - ls.x) < 0.55 and abs(rw.x - rs.x) < 0.55
 
 
 static func _leg_vertical(positions: Dictionary, side: String) -> bool:

@@ -38,7 +38,7 @@ func _refresh(packet) -> void:
 	_status.text = (
 		"seq=%s joints=%d cal=%s\n"
 		+ "tracker=%s rate≈%.0f Hz gap=%.0fms\n"
-		+ "C = calibrate (stand neutral, full body)"
+		+ "C = calibrate (neutral upper body, seated OK)"
 	) % [
 		str(packet.seq) if packet != null else "-",
 		joints,

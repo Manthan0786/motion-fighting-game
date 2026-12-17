@@ -14,8 +14,8 @@ enum StepKind {
 	BLOCK,
 }
 
-var neutral_hold_s: float = 1.6
-var neutral_max_speed: float = 0.28
+var neutral_hold_s: float = 1.4
+var neutral_max_speed: float = 0.35
 var arms_clearance: float = 0.12
 var step_left_min_dx: float = -0.14
 var window_s: float = 0.2
@@ -53,53 +53,57 @@ func step_satisfied(
 	delta: float,
 ) -> bool:
 	_history.push(positions, time_s)
-	var quality := StatureRes.quality_report(positions)
-	last_quality_message = quality["message"]
+	var profile := StatureRes.quality_report(positions)
+	last_quality_message = profile["message"]
 	match kind:
 		StepKind.TRACKER_READY:
-			return _tracker_ready(positions)
+			return _tracker_ready(positions, profile)
 		StepKind.STAND_NEUTRAL:
-			return _check_neutral_stand(positions, delta)
+			return _check_neutral_upper(positions, delta, profile)
 		StepKind.RAISE_ARMS:
-			if not quality["ok"]:
+			if not profile["upper_body_ok"]:
 				return false
 			return _check_arms_up(positions)
 		StepKind.STEP_LEFT:
-			if not quality["ok"]:
+			if not profile["upper_body_ok"]:
 				return false
-			return _check_step_left(positions)
+			return _check_step_left(positions, profile)
 		StepKind.PUNCH:
-			if not quality["ok"]:
+			if not profile["upper_body_ok"]:
 				return false
 			return _classifier.detect_without_cooldown(positions, time_s) == ClassifierRes.Action.PUNCH
 		StepKind.BLOCK:
-			if not quality["ok"]:
+			if not profile["upper_body_ok"]:
 				return false
 			return _classifier.detect_without_cooldown(positions, time_s) == ClassifierRes.Action.BLOCK
 		_:
 			return false
 
 
-func _tracker_ready(positions: Dictionary) -> bool:
+func _tracker_ready(positions: Dictionary, profile: Dictionary) -> bool:
 	if recent_rate_hz() < min_fresh_rate_hz:
 		last_quality_message = "Waiting for pose stream (check MotionTracker UDP)"
 		return false
-	var quality := StatureRes.quality_report(positions)
-	last_quality_message = quality["message"]
-	return quality["ok"] and positions.size() >= _classifier.min_valid_joints
+	if not profile["upper_body_ok"]:
+		last_quality_message = profile["message"]
+		return false
+	if profile["seated"]:
+		last_quality_message = "Seated OK — keep torso and hands in frame"
+	else:
+		last_quality_message = ""
+	return positions.size() >= max(_classifier.min_valid_joints, 6)
 
 
-func _check_neutral_stand(positions: Dictionary, delta: float) -> bool:
-	var quality := StatureRes.quality_report(positions)
-	if not quality["ok"]:
-		last_quality_message = quality["message"]
+func _check_neutral_upper(positions: Dictionary, delta: float, profile: Dictionary) -> bool:
+	if not profile["upper_body_ok"]:
+		last_quality_message = profile["message"]
 		_neutral_timer = 0.0
 		return false
-	if not StatureRes.is_neutral_relaxed(positions):
-		last_quality_message = "Arms relaxed at your sides — stand neutral"
+	if not StatureRes.is_neutral_upper_body(positions, true):
+		last_quality_message = "Relax arms — neutral upper body (seated OK)"
 		_neutral_timer = 0.0
 		return false
-	for jname in ["left_wrist", "right_wrist", "left_ankle", "right_ankle", "spine", "root"]:
+	for jname in ["left_wrist", "right_wrist", "left_shoulder", "right_shoulder", "spine"]:
 		if not positions.has(jname):
 			continue
 		if _history.velocity(jname, window_s).length() > neutral_max_speed:
@@ -108,7 +112,8 @@ func _check_neutral_stand(positions: Dictionary, delta: float) -> bool:
 			return false
 	_neutral_timer += delta
 	if _neutral_timer < neutral_hold_s:
-		last_quality_message = "Hold neutral… %.1fs" % maxf(0.0, neutral_hold_s - _neutral_timer)
+		var hint := " (seated OK)" if profile["seated"] else ""
+		last_quality_message = "Hold neutral… %.1fs%s" % [maxf(0.0, neutral_hold_s - _neutral_timer), hint]
 		return false
 	last_quality_message = ""
 	return true
@@ -124,12 +129,15 @@ func _check_arms_up(positions: Dictionary) -> bool:
 	)
 
 
-func _check_step_left(positions: Dictionary) -> bool:
-	var joint := "root" if positions.has("root") else "spine"
+func _check_step_left(positions: Dictionary, profile: Dictionary) -> bool:
+	var joint := "spine"
+	if not positions.has(joint):
+		joint = "left_shoulder" if positions.has("left_shoulder") else "root"
 	if not positions.has(joint):
 		return false
 	var vel := _history.velocity(joint, window_s)
-	return vel.x <= step_left_min_dx
+	var thresh := step_left_min_dx * (0.65 if profile.get("seated", false) else 1.0)
+	return vel.x <= thresh
 
 
 func _ref_y(positions: Dictionary, keys: Array, fallback: float) -> float:

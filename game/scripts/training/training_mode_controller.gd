@@ -34,11 +34,11 @@ func _ready() -> void:
 	_steps = [
 		{
 			"kind": EvaluatorRes.StepKind.TRACKER_READY,
-			"prompt": "Connect MotionTracker → 127.0.0.1:47777\nStand facing camera — full body visible",
+			"prompt": "Connect MotionTracker → 127.0.0.1:47777\nSeated OK — torso and hands in frame",
 		},
 		{
 			"kind": EvaluatorRes.StepKind.STAND_NEUTRAL,
-			"prompt": "Stand neutral\nFeet apart, arms at sides — hold still to calibrate",
+			"prompt": "Neutral upper body\nArms relaxed — hold still to calibrate (seated OK)",
 		},
 		{
 			"kind": EvaluatorRes.StepKind.RAISE_ARMS,
@@ -63,6 +63,8 @@ func _ready() -> void:
 	var vis := $PlayerFighter/HumanoidVisual
 	_calibration = vis.get_node_or_null("PoseCalibration")
 	_rig_driver = vis.get_node_or_null("PoseRigDriver")
+	if _rig_driver != null:
+		_rig_driver.stable_freeze_enabled = false
 	PoseBus.pose_received.connect(_on_pose)
 
 
@@ -98,7 +100,7 @@ func _try_calibrate_while_neutral(positions: Dictionary) -> void:
 		return
 	const StatureRes = preload("res://scripts/pose/pose_stature.gd")
 	var q := StatureRes.quality_report(positions)
-	if not q["ok"] or not StatureRes.is_neutral_relaxed(positions):
+	if not q["upper_body_ok"] or not StatureRes.is_neutral_upper_body(positions, true):
 		return
 	if PoseBus.last_packet != null:
 		_calibration.capture_now(PoseBus.last_packet)

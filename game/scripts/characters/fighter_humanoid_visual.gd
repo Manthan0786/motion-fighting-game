@@ -56,6 +56,7 @@ func _wire_pose_rig() -> void:
 	add_child(driver)
 	driver.skeleton_path = NodePath("../PoseSkeleton")
 	driver.calibration_path = NodePath("../PoseCalibration")
+	driver.stable_freeze_enabled = false
 
 
 func _build_pose_skeleton() -> void:

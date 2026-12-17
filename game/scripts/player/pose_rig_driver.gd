@@ -6,6 +6,10 @@ const PoseBoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
 const StatureRes = preload("res://scripts/pose/pose_stature.gd")
 const MotionHistoryRes = preload("res://scripts/pose/pose_motion_history.gd")
 
+const LOWER_BODY_BONES: PackedStringArray = [
+	"left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg",
+]
+
 @export var skeleton_path: NodePath = ^"../Skeleton3D"
 @export var calibration_path: NodePath = ^"../../PoseCalibration"
 @export var rotation_smooth: float = 14.0
@@ -13,6 +17,8 @@ const MotionHistoryRes = preload("res://scripts/pose/pose_motion_history.gd")
 @export var fresh_packet_ms: float = 220.0
 @export var stable_speed_max: float = 0.28
 @export var max_bone_twist_deg: float = 68.0
+@export var stable_freeze_enabled: bool = false
+@export var stable_freeze_after_s: float = 1.2
 
 var _skeleton: Skeleton3D
 var _calibration: Node
@@ -22,6 +28,7 @@ var _last_good_local: Dictionary = {}
 var _current_local: Dictionary = {}
 var _track_blend: float = 0.0
 var _stable_timer: float = 0.0
+var _upper_only: bool = false
 var _history := MotionHistoryRes.new()
 
 
@@ -80,31 +87,45 @@ func _on_pose(packet) -> void:
 	_history.push(positions, t_s)
 	var calibrated: bool = _calibration != null and _calibration.calibrated
 	if not calibrated:
-		_blend_toward_idle(1.0)
+		_blend_toward_idle(1.0, false)
 		return
-	var quality := StatureRes.quality_report(positions)
-	var stable := _is_stable(positions, t_s)
-	if stable:
-		_stable_timer += 0.033
+	var profile := StatureRes.tracking_profile(positions)
+	var mode: String = profile.get("mode", "none")
+	_upper_only = mode == "upper_body"
+	var can_track: bool = (
+		(mode == "full" or mode == "upper_body") and _track_blend > 0.05
+	)
+	if can_track and stable_freeze_enabled and mode == "full":
+		var stable := _is_stable_full_body(positions)
+		if stable:
+			_stable_timer += 0.033
+		else:
+			_stable_timer = 0.0
+		if _stable_timer > stable_freeze_after_s:
+			can_track = false
 	else:
 		_stable_timer = 0.0
-	var use_tracking: bool = quality["ok"] and calibrated and _track_blend > 0.05
-	if stable and _stable_timer > 0.35:
-		use_tracking = false
-	if use_tracking:
-		_solve_tracking_pose(positions, _track_blend)
+	if can_track:
+		_solve_tracking_pose(positions, _track_blend, _upper_only)
+	elif mode == "upper_body" and _track_blend > 0.05:
+		_lock_lower_body()
 	else:
-		_blend_toward_idle(1.0)
+		_blend_toward_idle(1.0, _upper_only)
 
 
-func _solve_tracking_pose(positions: Dictionary, blend: float) -> void:
+func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool) -> void:
 	var t: float = clampf(blend, 0.0, 1.0)
 	var max_angle := deg_to_rad(max_bone_twist_deg)
 	for bone_name in _bone_ids.keys():
+		if upper_only and bone_name in LOWER_BODY_BONES:
+			_current_local[bone_name] = _idle_local[bone_name]
+			continue
 		var pair: Array = PoseBoneMapRes.DIRECTION_BONES[bone_name]
 		var from_j: String = pair[0]
 		var to_j: String = pair[1]
 		if not positions.has(from_j) or not positions.has(to_j):
+			if upper_only and bone_name in LOWER_BODY_BONES:
+				continue
 			continue
 		var dir: Vector3 = (positions[to_j] - positions[from_j])
 		if dir.length_squared() < 0.0001:
@@ -115,17 +136,26 @@ func _solve_tracking_pose(positions: Dictionary, blend: float) -> void:
 		var q_rest := _skeleton.get_bone_rest(bone_id).basis.get_rotation_quaternion()
 		var q_delta := _clamped_from_to(rest, dir, max_angle)
 		var q_track := q_rest * q_delta
-		var q_target: Quaternion = _idle_local[bone_name].slerp(q_track, t * 0.82)
-		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.45)
-		_last_good_local[bone_name] = _current_local[bone_name]
+		var q_target: Quaternion = _idle_local[bone_name].slerp(q_track, t * 0.88)
+		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.55)
+		if not (upper_only and bone_name in LOWER_BODY_BONES):
+			_last_good_local[bone_name] = _current_local[bone_name]
+	if upper_only:
+		_lock_lower_body()
 
 
-func _blend_toward_idle(weight: float) -> void:
+func _lock_lower_body() -> void:
+	for bone_name in LOWER_BODY_BONES:
+		if _idle_local.has(bone_name):
+			_current_local[bone_name] = _idle_local[bone_name]
+
+
+func _blend_toward_idle(weight: float, keep_upper: bool) -> void:
 	var w := clampf(weight, 0.0, 1.0)
 	for bone_name in _bone_ids.keys():
+		if keep_upper and not bone_name in LOWER_BODY_BONES:
+			continue
 		var idle_q: Quaternion = _idle_local.get(bone_name, Quaternion.IDENTITY)
-		var hold_q: Quaternion = _last_good_local.get(bone_name, idle_q)
-		var from_q: Quaternion = hold_q if _track_blend > 0.05 else idle_q
 		_current_local[bone_name] = _current_local[bone_name].slerp(idle_q, w * 0.35)
 
 
@@ -160,8 +190,8 @@ func _landmark_positions(packet) -> Dictionary:
 	return out
 
 
-func _is_stable(positions: Dictionary, _time_s: float) -> bool:
-	if not StatureRes.is_neutral_relaxed(positions):
+func _is_stable_full_body(positions: Dictionary) -> bool:
+	if not StatureRes.is_neutral_upper_body(positions, true):
 		return false
 	for jname in ["left_wrist", "right_wrist", "left_ankle", "right_ankle", "spine", "root"]:
 		if not positions.has(jname):
