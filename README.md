@@ -34,7 +34,9 @@ godot4 --headless --path . -s res://tests/test_pose_packet.gd
 godot4 --headless --path . -s res://tests/test_pose_bus.gd
 ```
 
-**M3 — rig response:** main scene `rig_debug.tscn` shows placeholder humanoid driven by UDP.
+**M4 — arena:** main menu → keyboard fight (WASD, J/K/L, Esc pause, R restart on win).
+
+**M3 — rig response:** main menu → rig debug; placeholder humanoid driven by UDP.
 
 **M2 — pose protocol:** In another terminal:
 
@@ -43,6 +45,16 @@ python3 tools/protocol-test/send_pose.py --hz 30 --count 120
 ```
 
 See [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md).
+
+**M5 — motion combat:** main menu → motion fight; run `send_pose.py` (or live tracker when M1/M2 land on Swift).
+
+**M6 — metrics:** press **F3** in fight/rig scenes for median/p95 latency, pose Hz, and FPS. See [docs/LATENCY_TESTING.md](docs/LATENCY_TESTING.md).
+
+### Clean checkout (game)
+
+1. Install Godot **4.4+** and open `game/project.godot`.
+2. Run unit tests: `godot4 --headless --path game -s res://tests/test_pose_packet.gd` (and other `game/tests/*.gd`).
+3. Play → keyboard or motion fight; optional `python3 tools/protocol-test/send_pose.py`.
 
 ## Docs
 

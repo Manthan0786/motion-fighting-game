@@ -1,9 +1,10 @@
-[gd_scene load_steps=7 format=3 uid="uid://arena_main"]
+[gd_scene load_steps=8 format=3 uid="uid://arena_main"]
 
 [ext_resource type="Script" path="res://scripts/arena/arena_controller.gd" id="1_ctrl"]
 [ext_resource type="Script" path="res://scripts/ui/fight_hud.gd" id="2_hud"]
 [ext_resource type="PackedScene" uid="uid://player_fighter" path="res://scenes/characters/player_fighter.tscn" id="3_player"]
 [ext_resource type="PackedScene" uid="uid://cpu_fighter" path="res://scenes/characters/cpu_fighter.tscn" id="4_cpu"]
+[ext_resource type="PackedScene" uid="uid://debug_overlay" path="res://scenes/ui/debug_overlay.tscn" id="5_dbg"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(16, 0.2, 16)
@@ -13,6 +14,8 @@ size = Vector3(16, 0.2, 16)
 
 [node name="Arena" type="Node3D"]
 script = ExtResource("1_ctrl")
+
+[node name="DebugOverlay" parent="." instance=ExtResource("5_dbg")]
 
 [node name="Floor" type="StaticBody3D" parent="."]
 collision_layer = 1

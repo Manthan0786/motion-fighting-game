@@ -16,6 +16,7 @@ config/icon="res://icon.svg"
 GameConfig="*res://scripts/core/game_config.gd"
 PoseBus="*res://scripts/pose/pose_bus.gd"
 RoundManager="*res://scripts/core/round_manager.gd"
+LatencyTracker="*res://scripts/diagnostics/latency_tracker.gd"
 
 [display]
 

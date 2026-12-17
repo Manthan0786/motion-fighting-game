@@ -1,8 +1,9 @@
-[gd_scene load_steps=5 format=3 uid="uid://rig_debug"]
+[gd_scene load_steps=6 format=3 uid="uid://rig_debug"]
 
 [ext_resource type="Script" path="res://scripts/ui/rig_debug_ui.gd" id="1_ui"]
 [ext_resource type="Script" path="res://scripts/networking/pose_udp_receiver.gd" id="2_udp"]
 [ext_resource type="PackedScene" uid="uid://placeholder_humanoid" path="res://scenes/characters/placeholder_humanoid.tscn" id="3_humanoid"]
+[ext_resource type="PackedScene" uid="uid://debug_overlay" path="res://scenes/ui/debug_overlay.tscn" id="4_dbg"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(8, 0.1, 8)
@@ -23,6 +24,8 @@ mesh = SubResource("BoxMesh_floor")
 
 [node name="Udp" type="Node" parent="."]
 script = ExtResource("2_udp")
+
+[node name="DebugOverlay" parent="." instance=ExtResource("4_dbg")]
 
 [node name="CanvasLayer" type="CanvasLayer" parent="."]
 
