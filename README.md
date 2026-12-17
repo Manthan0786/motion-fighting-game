@@ -25,6 +25,24 @@ Grant **Camera** when prompted. Select Mac built-in or Continuity iPhone (if lis
 
 Install Xcode from the App Store, then open `motion-tracker/Package.swift` (File → Open) or generate a project after installing [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `motion-tracker/project.yml` when added.
 
+## Game (Godot)
+
+```bash
+cd game
+# Open project.godot in Godot 4.4+, or on Linux CI:
+godot4 --headless --path . -s res://tests/test_pose_packet.gd
+godot4 --headless --path . -s res://tests/test_pose_bus.gd
+```
+
+**M2 — pose protocol:** run the project (main scene: pose receiver debug). In another terminal:
+
+```bash
+python3 tools/protocol-test/send_pose.py --hz 30 --count 120
+```
+
+See [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md).
+
 ## Docs
 
 - [docs/FEASIBILITY_REPORT.md](docs/FEASIBILITY_REPORT.md) — Milestone 0 findings
+- [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md) — localhost pose JSON schema

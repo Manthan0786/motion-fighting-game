@@ -1,0 +1,53 @@
+[gd_scene load_steps=5 format=3 uid="uid://rig_debug"]
+
+[ext_resource type="Script" path="res://scripts/ui/rig_debug_ui.gd" id="1_ui"]
+[ext_resource type="Script" path="res://scripts/networking/pose_udp_receiver.gd" id="2_udp"]
+[ext_resource type="PackedScene" uid="uid://placeholder_humanoid" path="res://scenes/characters/placeholder_humanoid.tscn" id="3_humanoid"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+size = Vector3(8, 0.1, 8)
+
+[node name="RigDebug" type="Node3D"]
+script = ExtResource("1_ui")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.433, 0.25, 0, 0.5, 0.866, -0.5, -0.75, 0.433, 2, 4, 2)
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.94, 0.342, 0, -0.342, 0.94, 0, 1.6, 3.5)
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_floor")
+
+[node name="PlaceholderHumanoid" parent="." instance=ExtResource("3_humanoid")]
+
+[node name="Udp" type="Node" parent="."]
+script = ExtResource("2_udp")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="Panel" type="PanelContainer" parent="CanvasLayer"]
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 420.0
+offset_bottom = 160.0
+
+[node name="VBox" type="VBoxContainer" parent="CanvasLayer/Panel"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="CanvasLayer/Panel/VBox"]
+layout_mode = 2
+text = "M3 — Rig response (synthetic or live UDP)"
+
+[node name="Status" type="Label" parent="CanvasLayer/Panel/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "…"
+
+[node name="HBox" type="HBoxContainer" parent="CanvasLayer/Panel/VBox"]
+layout_mode = 2
+
+[node name="Calibrate" type="Button" parent="CanvasLayer/Panel/VBox/HBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Calibrate (C)"

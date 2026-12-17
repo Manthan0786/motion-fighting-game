@@ -7,3 +7,4 @@
 | 2026-12-16 | macOS has no `supportedDepthDataFormats` on capture formats | Documented in feasibility; do not assume depth from Mac/iPhone Continuity streams on macOS. |
 | 2026-12-17 | JSON UDP v1 on `127.0.0.1:47777` for pose packets | Matches spec spike; compact binary deferred until profiling. Godot parses on main thread via `PacketPeerUDP` drain in `_process`. |
 | 2026-12-17 | Stale/out-of-order rejection in `PoseBus` | Default 500 ms stale threshold and monotonic `seq` with wrap-safe compare; tracker timeout 1 s. |
+| 2026-12-17 | Runtime capsule humanoid + direction-based bone posing | Sparse landmarks drive bone directions (not raw world positions); calibration subtracts neutral; tracking loss blends to rest pose. |
