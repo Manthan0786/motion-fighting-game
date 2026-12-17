@@ -4,6 +4,7 @@ class_name HumanoidBoneRetarget
 
 const MODEL_TO_POSE: Dictionary = {
 	"torso_joint_3": "spine",
+	"Skeleton_neck_joint_1": "neck",
 	"Skeleton_neck_joint_2": "neck",
 	"Skeleton_arm_joint_L__4_": "left_upper_arm",
 	"Skeleton_arm_joint_L__3_": "left_forearm",
@@ -15,16 +16,41 @@ const MODEL_TO_POSE: Dictionary = {
 	"leg_joint_R_2": "right_lower_leg",
 }
 
+const MESH_IDLE_OFFSET: Dictionary = {
+	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(-10), 0, deg_to_rad(-42)),
+	"Skeleton_arm_joint_R": Vector3(deg_to_rad(-10), 0, deg_to_rad(42)),
+	"Skeleton_arm_joint_L__3_": Vector3(deg_to_rad(-48), 0, 0),
+	"Skeleton_arm_joint_R__2_": Vector3(deg_to_rad(-48), 0, 0),
+	"torso_joint_3": Vector3(deg_to_rad(6), 0, 0),
+	"Skeleton_neck_joint_2": Vector3(deg_to_rad(-8), 0, 0),
+	"leg_joint_L_1": Vector3(0, 0, deg_to_rad(-7)),
+	"leg_joint_R_1": Vector3(0, 0, deg_to_rad(7)),
+}
+
+
+static func apply_mesh_idle(mesh_sk: Skeleton3D) -> void:
+	if mesh_sk == null:
+		return
+	for mesh_bone in MESH_IDLE_OFFSET.keys():
+		var mid := mesh_sk.find_bone(mesh_bone)
+		if mid < 0:
+			continue
+		var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
+		var e: Vector3 = MESH_IDLE_OFFSET[mesh_bone]
+		mesh_sk.set_bone_pose_rotation(mid, rest_q * Quaternion.from_euler(e))
+
+
 static func display_bone_for_pose(pose_bone: String) -> String:
 	for mesh_bone in MODEL_TO_POSE.keys():
-		if MODEL_TO_POSE[mesh_bone] == pose_bone and not mesh_bone.contains("#"):
+		if MODEL_TO_POSE[mesh_bone] == pose_bone:
 			return mesh_bone
 	return ""
 
 
-static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D) -> void:
+static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, display_blend: float = 1.0) -> void:
 	if pose_sk == null or mesh_sk == null:
 		return
+	var blend := clampf(display_blend, 0.0, 1.0)
 	for pose_name in PoseBoneMap.DIRECTION_BONES.keys():
 		var mesh_name := display_bone_for_pose(pose_name)
 		if mesh_name.is_empty():
@@ -33,11 +59,17 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D) -> v
 		var mid := mesh_sk.find_bone(mesh_name)
 		if pid < 0 or mid < 0:
 			continue
-		mesh_sk.set_bone_pose_rotation(mid, pose_sk.get_bone_pose_rotation(pid))
-	# Head shares neck joint on this mesh — apply head rotation again for clearer look-up.
+		var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
+		var tracked_q := pose_sk.get_bone_pose_rotation(pid)
+		var idle_e: Vector3 = MESH_IDLE_OFFSET.get(mesh_name, Vector3.ZERO)
+		var idle_q := rest_q * Quaternion.from_euler(idle_e)
+		mesh_sk.set_bone_pose_rotation(mid, idle_q.slerp(tracked_q, blend))
 	var head_id := pose_sk.find_bone("head")
 	var neck_mesh := mesh_sk.find_bone("Skeleton_neck_joint_2")
 	if head_id >= 0 and neck_mesh >= 0:
 		var head_q := pose_sk.get_bone_pose_rotation(head_id)
 		var neck_q := pose_sk.get_bone_pose_rotation(pose_sk.find_bone("neck"))
-		mesh_sk.set_bone_pose_rotation(neck_mesh, neck_q.slerp(head_q, 0.35))
+		var merged := neck_q.slerp(head_q, 0.35)
+		var rest_n := mesh_sk.get_bone_rest(neck_mesh).basis.get_rotation_quaternion()
+		var idle_n := rest_n * Quaternion.from_euler(MESH_IDLE_OFFSET.get("Skeleton_neck_joint_2", Vector3.ZERO))
+		mesh_sk.set_bone_pose_rotation(neck_mesh, idle_n.slerp(merged, blend))

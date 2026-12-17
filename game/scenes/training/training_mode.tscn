@@ -45,12 +45,13 @@ transform = Transform3D(0.819152, -0.40558, 0.40558, 0, 0.707107, 0.707107, -0.5
 light_energy = 1.2
 shadow_enabled = true
 
-[node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.906308, 0.422618, 0, -0.422618, 0.906308, 0, 2.6, 8.5)
-fov = 50.0
-
 [node name="PlayerFighter" parent="." instance=ExtResource("2_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0.5)
+
+[node name="TrainingCamera" type="Camera3D" parent="PlayerFighter"]
+transform = Transform3D(1, 0, 0, 0, 0.990268, 0.139173, 0, -0.139173, 0.990268, 0, 1.28, 2.45)
+fov = 38.0
+current = true
 
 [node name="Udp" type="Node" parent="."]
 script = ExtResource("5_udp")

@@ -6,6 +6,7 @@ const EvaluatorRes = preload("res://scripts/training/pose_training_evaluator.gd"
 
 var _evaluator := EvaluatorRes.new()
 var _calibration: Node
+var _rig_driver: Node
 var _steps: Array[Dictionary] = []
 var _step_index: int = 0
 var _time_left: float = 0.0
@@ -13,6 +14,7 @@ var _passed: Array[bool] = []
 var _finished: bool = false
 var _feedback: String = ""
 var _last_delta: float = 0.0
+var _neutral_calibrated: bool = false
 
 @onready var _prompt: Label = %Prompt
 @onready var _timer: Label = %TimerLabel
@@ -32,11 +34,11 @@ func _ready() -> void:
 	_steps = [
 		{
 			"kind": EvaluatorRes.StepKind.TRACKER_READY,
-			"prompt": "Connect MotionTracker (UDP 127.0.0.1:47777)\nStand in view of the camera",
+			"prompt": "Connect MotionTracker → 127.0.0.1:47777\nStand facing camera — full body visible",
 		},
 		{
 			"kind": EvaluatorRes.StepKind.STAND_NEUTRAL,
-			"prompt": "Stand neutral\nArms relaxed at your sides — hold still",
+			"prompt": "Stand neutral\nFeet apart, arms at sides — hold still to calibrate",
 		},
 		{
 			"kind": EvaluatorRes.StepKind.RAISE_ARMS,
@@ -58,8 +60,9 @@ func _ready() -> void:
 	_passed.resize(_steps.size())
 	_passed.fill(false)
 	_begin_step(0)
-	var player := $PlayerFighter/HumanoidVisual
-	_calibration = player.get_node_or_null("PoseCalibration")
+	var vis := $PlayerFighter/HumanoidVisual
+	_calibration = vis.get_node_or_null("PoseCalibration")
+	_rig_driver = vis.get_node_or_null("PoseRigDriver")
 	PoseBus.pose_received.connect(_on_pose)
 
 
@@ -72,16 +75,37 @@ func _process(delta: float) -> void:
 	if _time_left <= 0.0:
 		_feedback = "Time's up — tap Retry or Skip"
 		_feedback_label.text = _feedback
+	var msg := _evaluator.last_quality_message
+	if not msg.is_empty() and not _finished:
+		_feedback_label.text = msg
 
 
 func _on_pose(packet) -> void:
 	if _finished:
 		return
+	var t := Time.get_ticks_msec() / 1000.0
+	_evaluator.register_packet(t)
 	var positions := _positions_from_packet(packet)
 	var kind: int = _steps[_step_index]["kind"]
-	var t := Time.get_ticks_msec() / 1000.0
+	if kind == EvaluatorRes.StepKind.STAND_NEUTRAL:
+		_try_calibrate_while_neutral(positions)
 	if _evaluator.step_satisfied(kind, positions, t, _last_delta):
 		_mark_pass()
+
+
+func _try_calibrate_while_neutral(positions: Dictionary) -> void:
+	if _neutral_calibrated or _calibration == null:
+		return
+	const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+	var q := StatureRes.quality_report(positions)
+	if not q["ok"] or not StatureRes.is_neutral_relaxed(positions):
+		return
+	if PoseBus.last_packet != null:
+		_calibration.capture_now(PoseBus.last_packet)
+		_neutral_calibrated = true
+		if _rig_driver != null:
+			_rig_driver.calibrate_from_last()
+		_feedback_label.text = "Calibrated — hold neutral…"
 
 
 func _mark_pass() -> void:
@@ -99,9 +123,7 @@ func _begin_step(index: int) -> void:
 	_step_index = index
 	_time_left = step_duration_s
 	_evaluator.reset_step()
-	if _calibration != null and _steps[index]["kind"] == EvaluatorRes.StepKind.STAND_NEUTRAL:
-		if PoseBus.last_packet != null:
-			_calibration.capture_now(PoseBus.last_packet)
+	_neutral_calibrated = false
 	_prompt.text = _steps[index]["prompt"]
 	_progress.text = "Step %d of %d" % [index + 1, _steps.size()]
 	_feedback = "Follow the prompt…"
