@@ -4,3 +4,6 @@ motion-tracker/.swiftpm/
 *.xcuserstate
 xcuserdata/
 DerivedData/
+__pycache__/
+.pytest_cache/
+*.pyc

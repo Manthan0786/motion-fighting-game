@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Manthan0786/motion-fighting-game/schemas/pose_frame_v1.json",
+  "title": "Pose UDP pose_frame v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version",
+    "message_type",
+    "sequence",
+    "capture_time_ns",
+    "send_time_ns",
+    "camera_id",
+    "pose_mode",
+    "tracking_state",
+    "coordinate_space",
+    "joints"
+  ],
+  "properties": {
+    "protocol_version": { "const": 1 },
+    "message_type": { "const": "pose_frame" },
+    "sequence": { "type": "integer", "minimum": 0 },
+    "capture_time_ns": { "type": "integer", "minimum": 0 },
+    "send_time_ns": { "type": "integer", "minimum": 0 },
+    "camera_id": { "type": "string", "minLength": 1 },
+    "camera_label": { "type": "string" },
+    "calibration_id": { "type": "string" },
+    "pose_mode": { "enum": ["vision_3d", "vision_2d_fallback"] },
+    "tracking_state": {
+      "enum": ["no_observation", "calibrating", "tracking", "degraded", "lost"]
+    },
+    "coordinate_space": { "const": "normalized_calibration_v1" },
+    "joints": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/joint" }
+    }
+  },
+  "$defs": {
+    "joint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "x", "y", "z", "valid"],
+      "properties": {
+        "id": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": ["number", "null"] },
+        "valid": { "type": "boolean" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}
