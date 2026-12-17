@@ -72,6 +72,11 @@ enum PoseRequiredJoints {
         .leftAnkle, .rightAnkle,
     ]
 
+    /// When ankles are out of frame (desk / seated), still allow a neutral capture from torso landmarks.
+    static let calibrationUpperBodyMinimum: [VNHumanBodyPose3DObservation.JointName] = [
+        .root, .leftHip, .rightHip, .centerShoulder, .leftShoulder, .rightShoulder,
+    ]
+
     static func stableKeys(for joints: [VNHumanBodyPose3DObservation.JointName]) -> [String] {
         joints.map(\.stableKey)
     }

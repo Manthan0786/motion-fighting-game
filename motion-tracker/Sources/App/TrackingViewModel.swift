@@ -18,6 +18,7 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
     @Published var permissionGranted = false
     @Published private(set) var trackingQuality: TrackingQuality = .lost
     @Published private(set) var trackingDetail = "—"
+    @Published private(set) var trainingGuidance: PoseTrainingGuidance = .none
 
     let captureService = CameraCaptureService()
     let metrics = PerformanceMetrics()
@@ -243,6 +244,11 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
                     merged = result
                 }
                 self.lastPose = merged
+                self.trainingGuidance = PoseTrainingGuidanceAnalyzer.analyze(
+                    pose: merged,
+                    trackingQuality: self.trackingQuality,
+                    calibrationUpperBodyOnly: self.calibration.profile?.coverage == .upperBodyOnly
+                )
                 self.metrics.endPoseFrame(
                     processingSeconds: merged.processingSeconds,
                     pipelineSeconds: merged.pipelineLatencySeconds

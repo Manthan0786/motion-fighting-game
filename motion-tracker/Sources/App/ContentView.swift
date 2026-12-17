@@ -51,6 +51,7 @@ struct ContentView: View {
                     Text("Motion Tracker — Milestone 1")
                         .font(.title2.bold())
 
+                    trainingGuidanceSection
                     cameraSection
                     calibrationSection
                     posePipelineSection
@@ -80,10 +81,69 @@ struct ContentView: View {
                     )
                 }
                 overlayBanners
+                previewGuidanceBanner
             }
         }
         .frame(minWidth: 960, minHeight: 600)
         .onAppear { model.refreshCameras() }
+    }
+
+    private var trainingGuidanceSection: some View {
+        Group {
+            if model.trainingGuidance.severity != .none {
+                GroupBox("Training / game pose") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(model.trainingGuidance.headline, systemImage: "figure.stand")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(guidanceAccent)
+                        ForEach(model.trainingGuidance.tips, id: \.self) { tip in
+                            Text("• \(tip)")
+                                .font(.caption)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text("Streaming to Godot continues — fix pose when you can.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private var guidanceAccent: Color {
+        switch model.trainingGuidance.severity {
+        case .none: return .primary
+        case .caution: return .orange
+        case .important: return .orange
+        }
+    }
+
+    private var previewGuidanceBanner: some View {
+        Group {
+            if model.trainingGuidance.severity != .none, model.captureService.isRunning {
+                VStack {
+                    Spacer()
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: model.trainingGuidance.likelySeated ? "figure.stand" : "exclamationmark.triangle.fill")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.trainingGuidance.headline).font(.caption.bold())
+                            Text(model.trainingGuidance.tips.first ?? "")
+                                .font(.caption2)
+                        }
+                        Spacer()
+                    }
+                    .padding(10)
+                    .frame(maxWidth: 420, alignment: .leading)
+                    .background(.orange.opacity(0.92))
+                    .foregroundStyle(.black)
+                    .cornerRadius(8)
+                    .padding(.bottom, 16)
+                }
+                .padding(.horizontal)
+                .allowsHitTesting(false)
+            }
+        }
     }
 
     private var overlayBanners: some View {
@@ -192,10 +252,14 @@ struct ContentView: View {
                         .disabled(model.calibration.phase == .capturing || !model.captureService.isRunning)
                     Button("Reset calibration") { model.calibration.reset() }
                 }
+                Text("For fighting/training: stand, full body (including feet) in frame, then calibrate.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 if let profile = model.calibration.profile {
-                    Text("Scale: \(String(format: "%.2f", profile.bodyScaleMeters)) m · joints: \(profile.jointNeutral.count)")
+                    let coverageNote = profile.coverage == .upperBodyOnly ? "upper-body only ⚠️" : "full body"
+                    Text("Scale: \(String(format: "%.2f", profile.bodyScaleMeters)) m · \(coverageNote) · joints: \(profile.jointNeutral.count)")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(profile.coverage == .upperBodyOnly ? .orange : .secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -10,12 +10,18 @@ enum CalibrationPhase: String, Equatable {
     case failed
 }
 
+enum CalibrationCoverage: String, Equatable {
+    case fullBody
+    case upperBodyOnly
+}
+
 struct CalibratedBodyProfile: Equatable {
     let capturedAt: Date
     let cameraUniqueID: String
     let jointNeutral: [String: SIMD3<Float>]
     let bodyScaleMeters: Float
     let sampleCount: Int
+    let coverage: CalibrationCoverage
 
     func normalizedDelta(for key: String, current: SIMD3<Float>) -> SIMD3<Float>? {
         guard let neutral = jointNeutral[key], bodyScaleMeters > 0 else { return nil }
@@ -38,7 +44,7 @@ final class CalibrationSession: ObservableObject {
     func beginCapture(cameraUniqueID: String, poseStream: @escaping () -> PoseProcessingResult?) {
         cancelCapture()
         phase = .capturing
-        statusMessage = "Stand upright, full body visible, arms relaxed…"
+        statusMessage = "Stand upright, full body in frame (feet visible), arms relaxed…"
         progress = 0
 
         captureTask = Task {
@@ -50,7 +56,8 @@ final class CalibrationSession: ObservableObject {
                 if Date().timeIntervalSince(start) > maxWaitSeconds { break }
                 try? await Task.sleep(nanoseconds: 42_000_000)
                 guard let pose = poseStream() else { continue }
-                guard pose.mode == .vision3D, pose.trackingQuality == .tracking else { continue }
+                guard pose.mode == .vision3D else { continue }
+                guard pose.trackingQuality != .lost else { continue }
 
                 for sample in pose.samples3D where sample.isDetected {
                     var entry = accumulators[sample.id] ?? (SIMD3<Float>(0, 0, 0), 0)
@@ -63,20 +70,39 @@ final class CalibrationSession: ObservableObject {
             }
 
             guard !Task.isCancelled else { return }
-            let required = PoseRequiredJoints.stableKeys(for: PoseRequiredJoints.calibrationMinimum)
             let jointNeutral: [String: SIMD3<Float>] = accumulators.compactMapValues { pair in
                 guard pair.count > 0 else { return nil }
                 return pair.sum / Float(pair.count)
             }
 
-            let missing = required.filter { jointNeutral[$0] == nil }
-            guard missing.isEmpty else {
-                phase = .failed
-                statusMessage = "Calibration failed — missing: \(missing.joined(separator: ", "))"
-                return
+            let fullRequired = PoseRequiredJoints.stableKeys(for: PoseRequiredJoints.calibrationMinimum)
+            let upperRequired = PoseRequiredJoints.stableKeys(for: PoseRequiredJoints.calibrationUpperBodyMinimum)
+
+            let missingFull = fullRequired.filter { jointNeutral[$0] == nil }
+            let coverage: CalibrationCoverage
+            let scale: Float
+
+            if missingFull.isEmpty {
+                coverage = .fullBody
+                guard let fullScale = bodyScaleEstimate(from: jointNeutral) else {
+                    phase = .failed
+                    statusMessage = "Calibration failed — could not estimate body scale"
+                    return
+                }
+                scale = fullScale
+            } else {
+                let missingUpper = upperRequired.filter { jointNeutral[$0] == nil }
+                guard missingUpper.isEmpty,
+                      let torsoScale = upperBodyScaleEstimate(from: jointNeutral)
+                else {
+                    phase = .failed
+                    statusMessage = "Calibration failed — stand with full body visible, or at least torso + hips in frame. Missing: \(missingFull.joined(separator: ", "))"
+                    return
+                }
+                coverage = .upperBodyOnly
+                scale = torsoScale
             }
 
-            let scale = bodyScaleEstimate(from: jointNeutral)
             guard scale > 0.05 else {
                 phase = .failed
                 statusMessage = "Calibration failed — could not estimate body scale"
@@ -88,10 +114,16 @@ final class CalibrationSession: ObservableObject {
                 cameraUniqueID: cameraUniqueID,
                 jointNeutral: jointNeutral,
                 bodyScaleMeters: scale,
-                sampleCount: framesUsed
+                sampleCount: framesUsed,
+                coverage: coverage
             )
             phase = .completed
-            statusMessage = "Calibrated (\(framesUsed) frames, scale \(String(format: "%.2f", scale)) m)"
+            switch coverage {
+            case .fullBody:
+                statusMessage = "Calibrated standing (\(framesUsed) frames, scale \(String(format: "%.2f", scale)) m)"
+            case .upperBodyOnly:
+                statusMessage = "Upper-body neutral saved (\(framesUsed) frames) — stand + show feet and recalibrate for fighting"
+            }
         }
     }
 
@@ -108,20 +140,29 @@ final class CalibrationSession: ObservableObject {
         captureTask = nil
     }
 
-    private func bodyScaleEstimate(from joints: [String: SIMD3<Float>]) -> Float {
+    private func bodyScaleEstimate(from joints: [String: SIMD3<Float>]) -> Float? {
         guard let ls = joints[VNHumanBodyPose3DObservation.JointName.leftShoulder.stableKey],
               let rs = joints[VNHumanBodyPose3DObservation.JointName.rightShoulder.stableKey],
               let la = joints[VNHumanBodyPose3DObservation.JointName.leftAnkle.stableKey],
               let ra = joints[VNHumanBodyPose3DObservation.JointName.rightAnkle.stableKey]
-        else {
-            if let lh = joints[VNHumanBodyPose3DObservation.JointName.leftHip.stableKey],
-               let rh = joints[VNHumanBodyPose3DObservation.JointName.rightHip.stableKey] {
-                return simd_distance(lh, rh)
-            }
-            return 0
-        }
+        else { return nil }
         let shoulderWidth = simd_distance(ls, rs)
         let legSpan = (simd_distance(ls, la) + simd_distance(rs, ra)) / 2
         return max(shoulderWidth * 2, legSpan)
+    }
+
+    private func upperBodyScaleEstimate(from joints: [String: SIMD3<Float>]) -> Float? {
+        guard let ls = joints[VNHumanBodyPose3DObservation.JointName.leftShoulder.stableKey],
+              let rs = joints[VNHumanBodyPose3DObservation.JointName.rightShoulder.stableKey],
+              let lh = joints[VNHumanBodyPose3DObservation.JointName.leftHip.stableKey],
+              let rh = joints[VNHumanBodyPose3DObservation.JointName.rightHip.stableKey]
+        else { return nil }
+        let shoulderWidth = simd_distance(ls, rs)
+        let hipWidth = simd_distance(lh, rh)
+        let torsoHeight = simd_distance(
+            (ls + rs) / 2,
+            (lh + rh) / 2
+        )
+        return max(shoulderWidth * 2.1, hipWidth * 2.5, torsoHeight * 1.4)
     }
 }
