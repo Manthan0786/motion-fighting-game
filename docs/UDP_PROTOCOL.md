@@ -1,5 +1,7 @@
 # UDP pose protocol (localhost)
 
+> **Integration:** Godot branches use port **47777** and the v1 field names in [TRACKER_GODOT_UDP.md](TRACKER_GODOT_UDP.md). This file documents the earlier Milestone 2 spike on `main` (port 49377) and will be reconciled when Godot merges.
+
 **Transport:** UDP to `127.0.0.1:49377` (loopback only; not multiplayer).  
 **Encoding:** UTF-8 JSON, one datagram per pose update.  
 **Version:** `protocol_version: 1`

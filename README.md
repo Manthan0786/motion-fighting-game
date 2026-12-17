@@ -32,7 +32,7 @@ Coordinate details: [docs/POSE_COORDINATES.md](docs/POSE_COORDINATES.md).
 
 **Milestone 2 — UDP to Godot**
 
-- Protocol: [docs/UDP_PROTOCOL.md](docs/UDP_PROTOCOL.md) (`127.0.0.1:49377`)
+- Protocol: [docs/TRACKER_GODOT_UDP.md](docs/TRACKER_GODOT_UDP.md) (Godot M3 branch — `127.0.0.1:47777`)
 - Enable **Stream pose to Godot** in the tracker UI (or use `tools/protocol-test/send_pose_packet.py`)
 - Godot: open `game/project.godot`, run main scene `pose_debug.tscn`
 
