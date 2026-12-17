@@ -3,26 +3,29 @@ import SwiftUI
 
 struct CameraPreviewRepresentable: NSViewRepresentable {
     let session: AVCaptureSession
+    let isSessionRunning: Bool
 
     func makeNSView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.session = session
+        view.attachSession(session)
         return view
     }
 
     func updateNSView(_ nsView: PreviewView, context: Context) {
-        nsView.session = session
+        nsView.attachSession(session)
+        if isSessionRunning {
+            nsView.previewLayer.connection?.isEnabled = true
+        }
     }
 }
 
+/// Uses `AVCaptureVideoPreviewLayer` as the view backing layer (required for reliable macOS preview).
 final class PreviewView: NSView {
     let previewLayer = AVCaptureVideoPreviewLayer()
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
         previewLayer.videoGravity = .resizeAspectFill
-        layer?.addSublayer(previewLayer)
     }
 
     @available(*, unavailable)
@@ -30,14 +33,19 @@ final class PreviewView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func makeBackingLayer() -> CALayer {
+        previewLayer
+    }
+
     override func layout() {
         super.layout()
         previewLayer.frame = bounds
     }
 
-    var session: AVCaptureSession? {
-        get { previewLayer.session }
-        set { previewLayer.session = newValue }
+    func attachSession(_ session: AVCaptureSession) {
+        if previewLayer.session !== session {
+            previewLayer.session = session
+        }
     }
 }
 
@@ -51,6 +59,7 @@ struct ContentView: View {
                     Text("Motion Tracker — Milestone 1")
                         .font(.title2.bold())
 
+                    cameraPermissionSection
                     trainingGuidanceSection
                     cameraSection
                     calibrationSection
@@ -70,9 +79,30 @@ struct ContentView: View {
             .frame(minWidth: 380, maxWidth: 440)
 
             ZStack {
-                CameraPreviewRepresentable(session: model.captureService.session)
-                    .background(Color.black)
-                if let pose = model.lastPose {
+                CameraPreviewRepresentable(
+                    session: model.captureService.session,
+                    isSessionRunning: model.captureService.isRunning
+                )
+                .background(Color.black)
+                if !model.cameraFeedActive && model.captureService.isRunning {
+                    VStack(spacing: 8) {
+                        Image(systemName: "video.slash")
+                            .font(.largeTitle)
+                        Text("No camera video")
+                            .font(.headline)
+                        if let msg = model.cameraStatusMessage {
+                            Text(msg)
+                                .font(.caption)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 360)
+                        }
+                    }
+                    .padding()
+                    .background(.black.opacity(0.72))
+                    .foregroundStyle(.white)
+                    .cornerRadius(12)
+                }
+                if let pose = model.lastPose, model.cameraFeedActive {
                     SkeletonOverlayView(
                         joints: pose.joints,
                         mode: pose.mode,
@@ -85,7 +115,40 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 960, minHeight: 600)
-        .onAppear { model.refreshCameras() }
+        .onAppear { model.onAppear() }
+    }
+
+    private var cameraPermissionSection: some View {
+        GroupBox("Camera") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Privacy setting for: \(model.cameraPrivacyAppLabel)")
+                    .font(.caption)
+                Text("Status: \(model.cameraAuthorizationDescription)")
+                    .font(.caption)
+                if model.captureService.isRunning {
+                    Text("Video feed: \(model.cameraVideoFeedDescription)")
+                        .font(.caption)
+                        .foregroundStyle(model.cameraFeedActive ? .green : .orange)
+                }
+                if let cameraMsg = model.cameraStatusMessage {
+                    Text(cameraMsg)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button("Open Camera Privacy…") {
+                        CameraAuthorization.openCameraPrivacySettings()
+                    }
+                    if !model.permissionGranted {
+                        Button("Request camera access") {
+                            Task { await model.requestCameraAccess() }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var trainingGuidanceSection: some View {
@@ -163,16 +226,27 @@ struct ContentView: View {
     }
 
     private var trackingBadge: some View {
-        Text(model.trackingQuality.displayName)
-            .font(.caption.bold())
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(trackingColor.opacity(0.25))
-            .foregroundStyle(trackingColor)
-            .cornerRadius(4)
+        Group {
+            if model.cameraFeedActive {
+                Text(model.trackingQuality.displayName)
+            } else if model.captureService.isRunning {
+                Text("No video")
+            } else {
+                Text("Preview off")
+            }
+        }
+        .font(.caption.bold())
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(trackingColor.opacity(0.25))
+        .foregroundStyle(trackingColor)
+        .cornerRadius(4)
     }
 
     private var trackingColor: Color {
+        if !model.cameraFeedActive {
+            return model.captureService.isRunning ? .orange : .gray
+        }
         switch model.trackingQuality {
         case .tracking: return .green
         case .degraded: return .yellow
@@ -307,12 +381,20 @@ struct ContentView: View {
     private var trackingPanel: some View {
         GroupBox("Tracking status") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Quality: \(model.trackingQuality.displayName)")
-                Text(model.trackingDetail).font(.caption)
-                if let pose = model.lastPose, !pose.missingRequiredJoints.isEmpty, pose.mode == .vision3D {
-                    Text("Missing required: \(pose.missingRequiredJoints.joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                Text("Camera video: \(model.cameraFeedActive ? "live" : "not active")")
+                if model.cameraFeedActive {
+                    Text("Vision 3D body: \(model.trackingQuality.displayName)")
+                    Text(model.trackingDetail).font(.caption)
+                    if let pose = model.lastPose, !pose.missingRequiredJoints.isEmpty, pose.mode == .vision3D {
+                        Text("Missing landmarks: \(pose.missingRequiredJoints.joined(separator: ", "))")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                } else if model.captureService.isRunning {
+                    Text("Vision 3D body: — (fix camera first; “Lost” below does not mean your body is missing)")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Vision 3D body: — (start preview)")
                 }
             }
             .font(.caption)

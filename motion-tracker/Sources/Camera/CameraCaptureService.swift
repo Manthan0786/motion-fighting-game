@@ -18,6 +18,8 @@ final class CameraCaptureService: NSObject, ObservableObject {
     @Published private(set) var activeFormatDescription = "—"
     @Published private(set) var reportedFPS: Double = 0
     @Published private(set) var depthAvailabilityNote = "—"
+    @Published private(set) var lastFrameHostTime: TimeInterval = 0
+    @Published private(set) var sessionStartHostTime: TimeInterval = 0
 
     weak var frameSink: CameraFrameSink?
     var onDeviceDisconnected: ((String) -> Void)?
@@ -70,6 +72,12 @@ final class CameraCaptureService: NSObject, ObservableObject {
         session.outputs.forEach { session.removeOutput($0) }
         videoOutput = nil
 
+        if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        } else if session.canSetSessionPreset(.medium) {
+            session.sessionPreset = .medium
+        }
+
         let input = try AVCaptureDeviceInput(device: device)
         guard session.canAddInput(input) else {
             throw CaptureError.cannotAddInput
@@ -106,9 +114,19 @@ final class CameraCaptureService: NSObject, ObservableObject {
 
     func start() {
         sessionQueue.async {
-            guard !self.session.isRunning else { return }
+            guard !self.session.isRunning else {
+                DispatchQueue.main.async { self.isRunning = true }
+                return
+            }
+            let startHost = CACurrentMediaTime()
             self.session.startRunning()
-            DispatchQueue.main.async { self.isRunning = true }
+            DispatchQueue.main.async {
+                self.isRunning = self.session.isRunning
+                self.sessionStartHostTime = startHost
+                if !self.session.isRunning {
+                    self.reportedFPS = 0
+                }
+            }
         }
     }
 
@@ -123,7 +141,15 @@ final class CameraCaptureService: NSObject, ObservableObject {
         DispatchQueue.main.async {
             self.isRunning = false
             self.reportedFPS = 0
+            self.lastFrameHostTime = 0
+            self.sessionStartHostTime = 0
         }
+    }
+
+    /// True when frames have arrived recently (camera alive; distinct from Vision body lost).
+    var isDeliveringVideoFrames: Bool {
+        guard isRunning, lastFrameHostTime > 0 else { return false }
+        return CACurrentMediaTime() - lastFrameHostTime < 1.25
     }
 
     enum CaptureError: Error, LocalizedError {
@@ -151,6 +177,9 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
             fpsWindowStart = hostTime
         }
         let elapsed = hostTime - fpsWindowStart
+        DispatchQueue.main.async {
+            self.lastFrameHostTime = hostTime
+        }
         if elapsed >= 1.0 {
             let fps = Double(frameCounter) / elapsed
             DispatchQueue.main.async { self.reportedFPS = fps }

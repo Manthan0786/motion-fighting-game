@@ -23,10 +23,13 @@ struct CameraDeviceInfo: Identifiable, Hashable {
 enum CameraDiscovery {
     /// Enumerates video devices including Continuity Camera (`externalUnknown`).
     static func discoverCameras() -> [CameraDeviceInfo] {
-        let types: [AVCaptureDevice.DeviceType] = [
+        var types: [AVCaptureDevice.DeviceType] = [
             .builtInWideAngleCamera,
             .external,
         ]
+        if #available(macOS 14.0, *) {
+            types.append(.externalUnknown)
+        }
         let session = AVCaptureDevice.DiscoverySession(
             deviceTypes: types,
             mediaType: .video,

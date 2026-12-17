@@ -16,6 +16,9 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
     @Published var errorMessage: String?
     @Published var lastPose: PoseProcessingResult?
     @Published var permissionGranted = false
+    @Published private(set) var cameraAuthorizationStatus: AVAuthorizationStatus = .notDetermined
+    @Published private(set) var cameraStatusMessage: String?
+    @Published private(set) var cameraFeedActive = false
     @Published private(set) var trackingQuality: TrackingQuality = .lost
     @Published private(set) var trackingDetail = "—"
     @Published private(set) var trainingGuidance: PoseTrainingGuidance = .none
@@ -30,6 +33,7 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
     private var trackingEvaluator = TrackingStateEvaluator()
     private var wasRunningBeforeSwitch = false
     private var heartbeatTimer: Timer?
+    private var cameraHealthTimer: Timer?
 
     enum CameraSourceChoice: String, CaseIterable, Identifiable {
         case macBuiltIn = "MacBook camera"
@@ -67,47 +71,123 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
             Task { @MainActor in self?.errorMessage = message }
         }
         refreshCameras()
+        syncAuthorizationStatus()
         udpSender.start()
     }
 
     deinit {
         heartbeatTimer?.invalidate()
+        cameraHealthTimer?.invalidate()
         udpSender.stop()
+    }
+
+    var cameraPrivacyAppLabel: String { CameraAuthorization.privacySettingsAppLabel() }
+
+    var cameraAuthorizationDescription: String {
+        switch cameraAuthorizationStatus {
+        case .authorized: return "Allowed"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        case .notDetermined: return "Not requested yet"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    var cameraVideoFeedDescription: String {
+        if cameraFeedActive {
+            return String(format: "Live (FPS %.1f)", captureService.reportedFPS)
+        }
+        if captureService.isRunning {
+            return String(format: "No frames (FPS %.1f)", captureService.reportedFPS)
+        }
+        return "Preview stopped"
+    }
+
+    func onAppear() {
+        refreshCameras()
+        syncAuthorizationStatus()
+        startCameraHealthTimerIfNeeded()
     }
 
     func refreshCameras() {
         cameras = CameraDiscovery.discoverCameras()
         if selectedMacCameraID == nil { selectedMacCameraID = macCameras.first?.id }
         if selectediPhoneCameraID == nil { selectediPhoneCameraID = iPhoneCameras.first?.id }
+        if cameras.isEmpty, cameraStatusMessage == nil {
+            cameraStatusMessage = CameraAuthorization.emptyDeviceListMessage()
+        }
+    }
+
+    func syncAuthorizationStatus() {
+        let status = CameraAuthorization.videoStatus()
+        cameraAuthorizationStatus = status
+        permissionGranted = status == .authorized
+        if status == .denied || status == .restricted {
+            cameraStatusMessage = CameraAuthorization.deniedMessage()
+        }
     }
 
     func requestCameraAccess() async {
-        let granted = await AVCaptureDevice.requestAccess(for: .video)
+        let status = CameraAuthorization.videoStatus()
+        if status == .authorized {
+            permissionGranted = true
+            cameraAuthorizationStatus = .authorized
+            cameraStatusMessage = nil
+            return
+        }
+        if status == .denied || status == .restricted {
+            permissionGranted = false
+            cameraAuthorizationStatus = status
+            errorMessage = CameraAuthorization.deniedMessage()
+            cameraStatusMessage = errorMessage
+            return
+        }
+        let granted = await CameraAuthorization.requestVideoAccess()
         permissionGranted = granted
+        cameraAuthorizationStatus = CameraAuthorization.videoStatus()
         if !granted {
-            errorMessage = "Camera permission denied. Enable in System Settings → Privacy → Camera."
+            errorMessage = CameraAuthorization.deniedMessage()
+            cameraStatusMessage = errorMessage
+        } else {
+            errorMessage = nil
+            cameraStatusMessage = nil
+            refreshCameras()
         }
     }
 
     func startSelectedCamera() {
         Task {
-            await requestCameraAccess()
-            guard permissionGranted else { return }
+            syncAuthorizationStatus()
+            if cameraAuthorizationStatus == .notDetermined {
+                await requestCameraAccess()
+            }
+            guard permissionGranted else {
+                errorMessage = errorMessage ?? CameraAuthorization.deniedMessage()
+                cameraStatusMessage = errorMessage
+                return
+            }
             guard let info = resolvedSelectedDevice else {
                 errorMessage = activeCameraSource == .continuityiPhone
                     ? "No Continuity iPhone camera found. Connect iPhone or use MacBook camera."
                     : "No Mac built-in camera found."
+                cameraStatusMessage = CameraAuthorization.emptyDeviceListMessage()
                 return
             }
             do {
                 metrics.reset()
+                cameraStatusMessage = nil
                 try captureService.configure(device: info.device)
                 captureService.start()
                 trackingEvaluator.reset()
                 startHeartbeatIfNeeded()
+                startCameraHealthTimerIfNeeded()
                 errorMessage = nil
+                lastPose = nil
+                trackingQuality = .lost
+                trackingDetail = "Waiting for camera frames…"
             } catch {
                 errorMessage = error.localizedDescription
+                cameraStatusMessage = error.localizedDescription
             }
         }
     }
@@ -116,6 +196,50 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
         captureService.stop()
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
+        cameraHealthTimer?.invalidate()
+        cameraHealthTimer = nil
+        cameraFeedActive = false
+        trackingDetail = "Preview stopped"
+    }
+
+    private func startCameraHealthTimerIfNeeded() {
+        cameraHealthTimer?.invalidate()
+        cameraHealthTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.evaluateCameraHealth() }
+        }
+    }
+
+    private func evaluateCameraHealth() {
+        let delivering = captureService.isDeliveringVideoFrames
+        cameraFeedActive = delivering
+
+        guard captureService.isRunning else {
+            cameraStatusMessage = nil
+            return
+        }
+
+        if !permissionGranted {
+            cameraStatusMessage = CameraAuthorization.deniedMessage()
+            return
+        }
+
+        let warmup = captureService.sessionStartHostTime > 0
+            && CACurrentMediaTime() - captureService.sessionStartHostTime < 2.0
+        if delivering {
+            cameraStatusMessage = nil
+            if trackingDetail == "Waiting for camera frames…" {
+                trackingDetail = "Camera live — point at body for Vision 3D"
+            }
+            return
+        }
+        if warmup {
+            return
+        }
+
+        cameraStatusMessage = CameraAuthorization.noFramesMessage(fps: captureService.reportedFPS)
+        if !captureService.session.isRunning {
+            cameraStatusMessage = (cameraStatusMessage ?? "") + " Capture session failed to start."
+        }
     }
 
     private func startHeartbeatIfNeeded() {
@@ -205,6 +329,8 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
     ) {
         Task { @MainActor in
             metrics.updateCameraFPS(service.reportedFPS)
+            cameraFeedActive = service.isDeliveringVideoFrames
+            guard service.isDeliveringVideoFrames else { return }
             guard metrics.beginPoseFrame() else { return }
             poseProcessor.process(
                 sampleBuffer: sampleBuffer,
