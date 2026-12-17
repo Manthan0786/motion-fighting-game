@@ -81,19 +81,6 @@ offset_bottom = 44.0
 theme_override_font_sizes/font_size = 18
 text = "Step 1 of 6"
 
-[node name="TimerLabel" type="Label" parent="TrainingUI"]
-unique_name_in_owner = true
-anchors_preset = 1
-anchor_left = 1.0
-anchor_right = 1.0
-offset_left = -200.0
-offset_top = 16.0
-offset_right = -24.0
-offset_bottom = 44.0
-theme_override_font_sizes/font_size = 18
-text = "Time: 18.0s"
-horizontal_alignment = 2
-
 [node name="FeedbackLabel" type="Label" parent="TrainingUI"]
 unique_name_in_owner = true
 anchors_preset = 7

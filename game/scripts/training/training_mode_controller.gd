@@ -2,14 +2,11 @@ extends Node3D
 
 const EvaluatorRes = preload("res://scripts/training/pose_training_evaluator.gd")
 
-@export var step_duration_s: float = 18.0
-
 var _evaluator := EvaluatorRes.new()
 var _calibration: Node
 var _rig_driver: Node
 var _steps: Array[Dictionary] = []
 var _step_index: int = 0
-var _time_left: float = 0.0
 var _passed: Array[bool] = []
 var _finished: bool = false
 var _feedback: String = ""
@@ -17,7 +14,6 @@ var _last_delta: float = 0.0
 var _neutral_calibrated: bool = false
 
 @onready var _prompt: Label = %Prompt
-@onready var _timer: Label = %TimerLabel
 @onready var _progress: Label = %ProgressLabel
 @onready var _feedback_label: Label = %FeedbackLabel
 @onready var _summary: Control = %SummaryPanel
@@ -72,13 +68,8 @@ func _process(delta: float) -> void:
 	_last_delta = delta
 	if _finished:
 		return
-	_time_left -= delta
-	_timer.text = "Time: %.1fs" % maxf(0.0, _time_left)
-	if _time_left <= 0.0:
-		_feedback = "Time's up — tap Retry or Skip"
-		_feedback_label.text = _feedback
 	var msg := _evaluator.last_quality_message
-	if not msg.is_empty() and not _finished:
+	if not msg.is_empty():
 		_feedback_label.text = msg
 
 
@@ -123,7 +114,6 @@ func _mark_pass() -> void:
 
 func _begin_step(index: int) -> void:
 	_step_index = index
-	_time_left = step_duration_s
 	_evaluator.reset_step()
 	_neutral_calibrated = false
 	_prompt.text = _steps[index]["prompt"]
@@ -141,7 +131,6 @@ func _show_summary() -> void:
 	_summary_text.text = "Training complete\n%d / %d steps passed" % [count, _steps.size()]
 	_summary.visible = true
 	_prompt.text = "Done!"
-	_timer.text = ""
 
 
 func _positions_from_packet(packet) -> Dictionary:
