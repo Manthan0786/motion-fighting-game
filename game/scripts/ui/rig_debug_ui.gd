@@ -23,14 +23,12 @@ func _refresh(packet) -> void:
 	]
 
 func _on_calibrate() -> void:
-	var humanoid := $PlaceholderHumanoid
-	var driver := humanoid.get_node_or_null("PoseRigDriver")
+	var driver := $PlaceholderHumanoid/HumanoidVisual/PoseRigDriver
 	if driver != null:
 		driver.calibrate_from_last()
 
 func _find_calibration() -> Node:
-	var humanoid := $PlaceholderHumanoid
-	return humanoid.get_node_or_null("PoseCalibration")
+	return $PlaceholderHumanoid/HumanoidVisual/PoseCalibration
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_C:

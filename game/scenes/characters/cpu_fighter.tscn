@@ -1,18 +1,12 @@
-[gd_scene load_steps=6 format=3 uid="uid://cpu_fighter"]
+[gd_scene load_steps=7 format=3 uid="uid://cpu_fighter"]
 
 [ext_resource type="Script" path="res://scripts/cpu/cpu_fighter.gd" id="1_script"]
 [ext_resource type="Script" path="res://scripts/combat/hitbox.gd" id="2_hitbox"]
+[ext_resource type="Script" path="res://scripts/characters/fighter_humanoid_visual.gd" id="3_visual"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.35
 height = 1.8
-
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
-radius = 0.35
-height = 1.8
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cpu"]
-albedo_color = Color(0.8, 0.2, 0.2, 1)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_hurt"]
 size = Vector3(0.9, 1.8, 0.9)
@@ -29,10 +23,12 @@ script = ExtResource("1_script")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
 shape = SubResource("CapsuleShape3D_body")
 
-[node name="BodyMesh" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
-mesh = SubResource("CapsuleMesh_body")
-surface_material_override/0 = SubResource("StandardMaterial3D_cpu")
+[node name="HumanoidVisual" type="Node3D" parent="."]
+script = ExtResource("3_visual")
+enable_pose_rig = false
+outfit_color = Color(0.55, 0.12, 0.12, 1)
+skin_color = Color(0.82, 0.68, 0.54, 1)
+accent_color = Color(0.18, 0.06, 0.08, 1)
 
 [node name="Hurtbox" type="Area3D" parent="."]
 collision_layer = 16

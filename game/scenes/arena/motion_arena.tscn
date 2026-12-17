@@ -6,7 +6,7 @@
 
 [node name="Arena" instance=ExtResource("1_arena")]
 
-[node name="PlayerFighter" parent="." index="3"]
+[node name="PlayerFighter" parent="." index="8"]
 keyboard_only = false
 
 [node name="PoseCombat" type="Node" parent="."]
