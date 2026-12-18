@@ -16,15 +16,19 @@ const MODEL_TO_POSE: Dictionary = {
 	"leg_joint_R_2": "right_lower_leg",
 }
 
+## Mirror-relaxed idle (aligned with FighterHumanoidVisual._apply_relaxed_mirror_idle).
 const MESH_IDLE_OFFSET: Dictionary = {
-	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(-10), 0, deg_to_rad(-42)),
-	"Skeleton_arm_joint_R": Vector3(deg_to_rad(-10), 0, deg_to_rad(42)),
-	"Skeleton_arm_joint_L__3_": Vector3(deg_to_rad(-48), 0, 0),
-	"Skeleton_arm_joint_R__2_": Vector3(deg_to_rad(-48), 0, 0),
-	"torso_joint_3": Vector3(deg_to_rad(6), 0, 0),
-	"Skeleton_neck_joint_2": Vector3(deg_to_rad(-8), 0, 0),
-	"leg_joint_L_1": Vector3(0, 0, deg_to_rad(-7)),
-	"leg_joint_R_1": Vector3(0, 0, deg_to_rad(7)),
+	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(10), 0, deg_to_rad(-8)),
+	"Skeleton_arm_joint_R": Vector3(deg_to_rad(10), 0, deg_to_rad(8)),
+	"Skeleton_arm_joint_L__3_": Vector3(deg_to_rad(-12), 0, 0),
+	"Skeleton_arm_joint_R__2_": Vector3(deg_to_rad(-12), 0, 0),
+	"torso_joint_3": Vector3(deg_to_rad(2), 0, 0),
+	"Skeleton_neck_joint_1": Vector3(deg_to_rad(2), 0, 0),
+	"Skeleton_neck_joint_2": Vector3(deg_to_rad(4), 0, 0),
+	"leg_joint_L_1": Vector3(deg_to_rad(78), 0, deg_to_rad(-4)),
+	"leg_joint_R_1": Vector3(deg_to_rad(78), 0, deg_to_rad(4)),
+	"leg_joint_L_2": Vector3(deg_to_rad(-8), 0, 0),
+	"leg_joint_R_2": Vector3(deg_to_rad(-8), 0, 0),
 }
 
 
