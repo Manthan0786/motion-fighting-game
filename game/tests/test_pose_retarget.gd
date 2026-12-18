@@ -3,6 +3,7 @@ extends SceneTree
 const RigSpace = preload("res://scripts/pose/pose_rig_space.gd")
 const BoneMap = preload("res://scripts/pose/pose_bone_map.gd")
 const Stature = preload("res://scripts/pose/pose_stature.gd")
+const Layout = preload("res://scripts/pose/pose_landmark_layout.gd")
 
 
 func _neutral_seated() -> Dictionary:
@@ -54,12 +55,27 @@ func _test_parent_local_arm() -> bool:
 	return true
 
 
+func _test_debug_layout_anchor() -> bool:
+	var raw := _neutral_seated()
+	var rig := Layout.to_debug_rig_space(raw)
+	if not rig.has("root"):
+		push_error("layout missing root")
+		return false
+	var root_y: float = (rig["root"] as Vector3).y
+	if absf(root_y - Layout.RIG_HIPS_Y) > 0.02:
+		push_error("anchored root y expected hips: got %s" % str(rig["root"]))
+		return false
+	return true
+
+
 func _initialize() -> void:
 	if not _test_torso_basis():
 		quit(1)
 	if not _test_neck_head_pairs():
 		quit(1)
 	if not _test_parent_local_arm():
+		quit(1)
+	if not _test_debug_layout_anchor():
 		quit(1)
 	print("test_pose_retarget: all passed")
 	quit(0)
