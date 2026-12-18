@@ -73,12 +73,25 @@ final class TrackingViewModel: ObservableObject, CameraFrameSink {
         refreshCameras()
         syncAuthorizationStatus()
         udpSender.start()
+        ProcessShutdownCoordinator.registerShutdown { [weak self] in
+            self?.shutdownForTermination()
+        }
     }
 
     deinit {
         heartbeatTimer?.invalidate()
         cameraHealthTimer?.invalidate()
         udpSender.stop()
+    }
+
+    func shutdownForTermination() {
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = nil
+        cameraHealthTimer?.invalidate()
+        cameraHealthTimer = nil
+        captureService.shutdownSynchronously()
+        udpSender.stopSynchronously()
+        captureService.frameSink = nil
     }
 
     var cameraPrivacyAppLabel: String { CameraAuthorization.privacySettingsAppLabel() }

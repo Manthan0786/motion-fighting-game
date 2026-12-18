@@ -134,6 +134,25 @@ final class CameraCaptureService: NSObject, ObservableObject {
         sessionQueue.async { self.stopLocked() }
     }
 
+    /// Call before process exit (signals / app terminate). Stops capture session on the session queue.
+    func shutdownSynchronously() {
+        sessionQueue.sync {
+            videoOutput?.setSampleBufferDelegate(nil, queue: nil)
+            stopLocked()
+        }
+        let apply = {
+            self.isRunning = false
+            self.reportedFPS = 0
+            self.lastFrameHostTime = 0
+            self.sessionStartHostTime = 0
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.sync(execute: apply)
+        }
+    }
+
     private func stopLocked() {
         if session.isRunning {
             session.stopRunning()

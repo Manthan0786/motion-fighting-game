@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "MotionTracker (release)",
+      "type": "shell",
+      "command": "${workspaceFolder}/motion-tracker/.build/release/MotionTracker",
+      "dependsOn": "MotionTracker: build release",
+      "dependsOrder": "sequence",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": false
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "MotionTracker: build release",
+      "type": "shell",
+      "command": "swift build -c release",
+      "options": {
+        "cwd": "${workspaceFolder}/motion-tracker"
+      },
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}

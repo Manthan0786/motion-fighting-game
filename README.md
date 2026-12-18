@@ -29,6 +29,8 @@ Coordinates: [docs/POSE_COORDINATES.md](docs/POSE_COORDINATES.md). Protocol: [do
 tools/protocol-test/validate_swift_packet.sh
 ```
 
+**Stopping the app:** use **Cmd+Q** or end the VS Code task with the trash icon (SIGTERM). Do **not** use **Ctrl+Z** in the terminal (suspends the shell and can wedge the camera). See [motion-tracker/SHUTDOWN.md](motion-tracker/SHUTDOWN.md).
+
 ## Game (Godot)
 
 ```bash

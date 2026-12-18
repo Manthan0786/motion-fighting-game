@@ -33,6 +33,13 @@ final class PoseUDPSender {
         }
     }
 
+    func stopSynchronously() {
+        queue.sync {
+            self.connection?.cancel()
+            self.connection = nil
+        }
+    }
+
     func send(_ packet: PosePacket) {
         guard let data = try? JSONEncoder().encode(packet) else { return }
         queue.async {
