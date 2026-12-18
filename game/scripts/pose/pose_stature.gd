@@ -5,14 +5,15 @@ class_name PoseStature
 const MIN_LEG_VERTICAL: float = 0.42
 const MAX_KNEE_HIP_DROP: float = 0.28
 const MIN_FULL_BODY_JOINTS: int = 10
-const MIN_UPPER_JOINTS: int = 6
+const MIN_UPPER_JOINTS: int = 5
 
 const UPPER_REQUIRED: PackedStringArray = [
-	"left_shoulder", "right_shoulder", "left_wrist", "right_wrist", "spine", "head",
+	"left_shoulder", "right_shoulder", "left_wrist", "right_wrist", "spine", "head", "center_shoulder",
 ]
 
 
 static func quality_report(positions: Dictionary) -> Dictionary:
+	positions = enrich_landmarks(positions)
 	var out := {
 		"ok": false,
 		"standing": false,
@@ -45,7 +46,21 @@ static func quality_report(positions: Dictionary) -> Dictionary:
 
 
 static func tracking_profile(positions: Dictionary) -> Dictionary:
-	return quality_report(positions)
+	return quality_report(enrich_landmarks(positions))
+
+
+static func enrich_landmarks(positions: Dictionary) -> Dictionary:
+	var p: Dictionary = positions.duplicate(true)
+	if not p.has("center_shoulder") and p.has("left_shoulder") and p.has("right_shoulder"):
+		p["center_shoulder"] = (p["left_shoulder"] + p["right_shoulder"]) * 0.5
+	if not p.has("spine") and p.has("center_shoulder"):
+		p["spine"] = p["center_shoulder"] + Vector3(0, -0.12, 0)
+	if not p.has("root"):
+		if p.has("left_hip") and p.has("right_hip"):
+			p["root"] = (p["left_hip"] + p["right_hip"]) * 0.5
+		elif p.has("spine"):
+			p["root"] = p["spine"] + Vector3(0, -0.22, 0)
+	return p
 
 
 static func upper_body_ok(positions: Dictionary) -> bool:

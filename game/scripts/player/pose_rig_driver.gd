@@ -12,6 +12,7 @@ const LOWER_BODY_BONES: PackedStringArray = [
 
 @export var skeleton_path: NodePath = ^"../Skeleton3D"
 @export var calibration_path: NodePath = ^"../../PoseCalibration"
+@export var auto_calibrate_on_stream: bool = false
 @export var rotation_smooth: float = 14.0
 @export var tracking_blend_speed: float = 5.0
 @export var fresh_packet_ms: float = 220.0
@@ -76,12 +77,12 @@ func _packet_is_fresh(now_ns: int) -> bool:
 
 
 func _on_pose(packet) -> void:
-	if _calibration != null and not _calibration.calibrated:
+	if auto_calibrate_on_stream and _calibration != null and not _calibration.calibrated:
 		_calibration.ingest_packet(packet)
 	if _skeleton == null:
 		return
 	var t_s := Time.get_ticks_msec() / 1000.0
-	var positions := _landmark_positions(packet)
+	var positions := StatureRes.enrich_landmarks(_landmark_positions(packet))
 	if positions.is_empty():
 		return
 	_history.push(positions, t_s)
@@ -120,18 +121,18 @@ func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool)
 		if upper_only and bone_name in LOWER_BODY_BONES:
 			_current_local[bone_name] = _idle_local[bone_name]
 			continue
-		var pair: Array = PoseBoneMapRes.DIRECTION_BONES[bone_name]
+		var pair: Array = _bone_pair_for(bone_name, positions)
+		if pair.is_empty():
+			continue
 		var from_j: String = pair[0]
 		var to_j: String = pair[1]
 		if not positions.has(from_j) or not positions.has(to_j):
-			if upper_only and bone_name in LOWER_BODY_BONES:
-				continue
 			continue
 		var dir: Vector3 = (positions[to_j] - positions[from_j])
 		if dir.length_squared() < 0.0001:
 			continue
 		dir = dir.normalized()
-		var rest: Vector3 = PoseBoneMapRes.REST_DIRECTIONS.get(bone_name, Vector3.UP).normalized()
+		var rest: Vector3 = _bone_axis_rest_direction(bone_name)
 		var bone_id: int = _bone_ids[bone_name]
 		var q_rest := _skeleton.get_bone_rest(bone_id).basis.get_rotation_quaternion()
 		var q_delta := _clamped_from_to(rest, dir, max_angle)
@@ -142,6 +143,24 @@ func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool)
 			_last_good_local[bone_name] = _current_local[bone_name]
 	if upper_only:
 		_lock_lower_body()
+
+
+func _bone_pair_for(bone_name: String, positions: Dictionary) -> Array:
+	var pair: Array = PoseBoneMapRes.DIRECTION_BONES[bone_name]
+	var from_j: String = pair[0]
+	var to_j: String = pair[1]
+	if bone_name == "neck" and not positions.has("center_shoulder"):
+		return ["spine", "head"]
+	return pair
+
+
+func _bone_axis_rest_direction(bone_name: String) -> Vector3:
+	var bone_id: int = _bone_ids.get(bone_name, -1)
+	if bone_id >= 0:
+		var axis := _skeleton.get_bone_rest(bone_id).origin
+		if axis.length_squared() > 0.0001:
+			return axis.normalized()
+	return PoseBoneMapRes.REST_DIRECTIONS.get(bone_name, Vector3.UP).normalized()
 
 
 func _lock_lower_body() -> void:

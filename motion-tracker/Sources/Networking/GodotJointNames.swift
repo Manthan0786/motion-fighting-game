@@ -7,7 +7,7 @@ enum GodotJointNames {
         "human_spine_3D": "spine",
         "human_center_head_3D": "head",
         "human_top_head_3D": "head",
-        "human_center_shoulder_3D": "spine",
+        "human_center_shoulder_3D": "center_shoulder",
         "human_left_shoulder_3D": "left_shoulder",
         "human_right_shoulder_3D": "right_shoulder",
         "human_left_elbow_3D": "left_elbow",

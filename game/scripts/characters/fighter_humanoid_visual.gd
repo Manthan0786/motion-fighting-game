@@ -21,7 +21,10 @@ func _ready() -> void:
 	_build_pose_skeleton()
 	_load_display_model()
 	_tint_display_meshes()
-	_apply_fight_idle(_pose_sk)
+	if enable_pose_rig:
+		_apply_relaxed_mirror_idle(_pose_sk)
+	else:
+		_apply_fight_idle(_pose_sk)
 	RetargetRes.apply_mesh_idle(_mesh_sk)
 	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
 	if enable_pose_rig:
@@ -144,6 +147,20 @@ func _shorts_mat() -> StandardMaterial3D:
 	m.metallic = 0.05
 	m.roughness = 0.65
 	return m
+
+
+func _apply_relaxed_mirror_idle(sk: Skeleton3D) -> void:
+	_set_bone_euler(sk, "left_upper_arm", Vector3(deg_to_rad(10), 0, deg_to_rad(-8)))
+	_set_bone_euler(sk, "right_upper_arm", Vector3(deg_to_rad(10), 0, deg_to_rad(8)))
+	_set_bone_euler(sk, "left_forearm", Vector3(deg_to_rad(-12), 0, 0))
+	_set_bone_euler(sk, "right_forearm", Vector3(deg_to_rad(-12), 0, 0))
+	_set_bone_euler(sk, "spine", Vector3(deg_to_rad(2), 0, 0))
+	_set_bone_euler(sk, "neck", Vector3(deg_to_rad(4), 0, 0))
+	_set_bone_euler(sk, "head", Vector3.ZERO)
+	_set_bone_euler(sk, "left_upper_leg", Vector3(deg_to_rad(78), 0, deg_to_rad(-4)))
+	_set_bone_euler(sk, "right_upper_leg", Vector3(deg_to_rad(78), 0, deg_to_rad(4)))
+	_set_bone_euler(sk, "left_lower_leg", Vector3(deg_to_rad(-8), 0, 0))
+	_set_bone_euler(sk, "right_lower_leg", Vector3(deg_to_rad(-8), 0, 0))
 
 
 func _apply_fight_idle(sk: Skeleton3D) -> void:

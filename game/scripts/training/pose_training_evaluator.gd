@@ -71,11 +71,11 @@ func step_satisfied(
 		StepKind.PUNCH:
 			if not profile["upper_body_ok"]:
 				return false
-			return _classifier.detect_without_cooldown(positions, time_s) == ClassifierRes.Action.PUNCH
+			return _detect_punch_training(positions, time_s, profile)
 		StepKind.BLOCK:
 			if not profile["upper_body_ok"]:
 				return false
-			return _classifier.detect_without_cooldown(positions, time_s) == ClassifierRes.Action.BLOCK
+			return _detect_block_training(positions, time_s, profile)
 		_:
 			return false
 
@@ -130,14 +130,39 @@ func _check_arms_up(positions: Dictionary) -> bool:
 
 
 func _check_step_left(positions: Dictionary, profile: Dictionary) -> bool:
-	var joint := "spine"
-	if not positions.has(joint):
-		joint = "left_shoulder" if positions.has("left_shoulder") else "root"
-	if not positions.has(joint):
-		return false
-	var vel := _history.velocity(joint, window_s)
-	var thresh := step_left_min_dx * (0.65 if profile.get("seated", false) else 1.0)
-	return vel.x <= thresh
+	var seated: bool = profile.get("seated", false)
+	var joints: Array[String] = []
+	if positions.has("center_shoulder"):
+		joints.append("center_shoulder")
+	if positions.has("spine"):
+		joints.append("spine")
+	if positions.has("left_shoulder"):
+		joints.append("left_shoulder")
+	for joint in joints:
+		var vel := _history.velocity(joint, window_s)
+		var thresh := step_left_min_dx * (0.55 if seated else 1.0)
+		if vel.x <= thresh:
+			return true
+	return false
+
+
+func _detect_punch_training(positions: Dictionary, time_s: float, profile: Dictionary) -> bool:
+	var prev_min: int = _classifier.min_valid_joints
+	_classifier.min_valid_joints = 5 if profile.get("seated", false) else 8
+	if profile.get("seated", false):
+		_classifier.punch_forward_velocity = -0.75
+	var hit := _classifier.detect_without_cooldown(positions, time_s) == ClassifierRes.Action.PUNCH
+	_classifier.min_valid_joints = prev_min
+	_classifier.punch_forward_velocity = -1.2
+	return hit
+
+
+func _detect_block_training(positions: Dictionary, time_s: float, profile: Dictionary) -> bool:
+	var prev_min: int = _classifier.min_valid_joints
+	_classifier.min_valid_joints = 5 if profile.get("seated", false) else 8
+	var hit := _classifier.detect_without_cooldown(positions, time_s) == ClassifierRes.Action.BLOCK
+	_classifier.min_valid_joints = prev_min
+	return hit
 
 
 func _ref_y(positions: Dictionary, keys: Array, fallback: float) -> float:

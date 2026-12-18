@@ -10,7 +10,7 @@
 | `tracking_state` | `ok`, `degraded`, `lost` |
 | `pose_mode` | `vision_3d`, `vision_2d_fallback` |
 
-Swift **motion-tracker** emits this schema and maps Vision keys (e.g. `human_left_shoulder_3D`) to rig landmarks (`left_shoulder`).
+Swift **motion-tracker** maps Vision keys to rig landmarks (`left_shoulder`, `center_shoulder`, `spine`, etc.). `human_center_shoulder_3D` and `human_spine_3D` are **separate** wire keys (do not collapse to one `spine` entry).
 
 ### Seated / partial body
 

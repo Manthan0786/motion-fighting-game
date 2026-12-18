@@ -3,4 +3,4 @@ motion-tracker/.build/
 motion-tracker/.swiftpm/
 *.xcuserstate
 xcuserdata/
-DerivedData/
+DerivedData/game/.godot/

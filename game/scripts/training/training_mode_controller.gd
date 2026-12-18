@@ -1,6 +1,7 @@
 extends Node3D
 
 const EvaluatorRes = preload("res://scripts/training/pose_training_evaluator.gd")
+const StatureRes = preload("res://scripts/pose/pose_stature.gd")
 
 var _evaluator := EvaluatorRes.new()
 var _calibration: Node
@@ -30,7 +31,7 @@ func _ready() -> void:
 	_steps = [
 		{
 			"kind": EvaluatorRes.StepKind.TRACKER_READY,
-			"prompt": "Connect MotionTracker → 127.0.0.1:47777\nSeated OK — torso and hands in frame",
+			"prompt": "Connect MotionTracker → 127.0.0.1:47777\nTurn OFF tracker “Apply calibration to UDP”. Seated OK.",
 		},
 		{
 			"kind": EvaluatorRes.StepKind.STAND_NEUTRAL,
@@ -42,7 +43,7 @@ func _ready() -> void:
 		},
 		{
 			"kind": EvaluatorRes.StepKind.STEP_LEFT,
-			"prompt": "Step left\nShift your body to the left",
+			"prompt": "Lean / step left\nShift shoulders left (small lean OK when seated)",
 		},
 		{
 			"kind": EvaluatorRes.StepKind.PUNCH,
@@ -59,6 +60,8 @@ func _ready() -> void:
 	var vis := $PlayerFighter/HumanoidVisual
 	_calibration = vis.get_node_or_null("PoseCalibration")
 	_rig_driver = vis.get_node_or_null("PoseRigDriver")
+	if _calibration != null:
+		_calibration.reset()
 	if _rig_driver != null:
 		_rig_driver.stable_freeze_enabled = false
 	PoseBus.pose_received.connect(_on_pose)
@@ -78,7 +81,7 @@ func _on_pose(packet) -> void:
 		return
 	var t := Time.get_ticks_msec() / 1000.0
 	_evaluator.register_packet(t)
-	var positions := _positions_from_packet(packet)
+	var positions := StatureRes.enrich_landmarks(_positions_from_packet(packet))
 	var kind: int = _steps[_step_index]["kind"]
 	if kind == EvaluatorRes.StepKind.STAND_NEUTRAL:
 		_try_calibrate_while_neutral(positions)

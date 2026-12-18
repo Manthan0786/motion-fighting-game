@@ -5,7 +5,7 @@ class_name PoseBoneMap
 ## Each entry: bone_name -> [start_joint, end_joint]
 const DIRECTION_BONES: Dictionary = {
 	"spine": ["root", "spine"],
-	"neck": ["spine", "head"],
+	"neck": ["center_shoulder", "head"],
 	"head": ["spine", "head"],
 	"left_upper_arm": ["left_shoulder", "left_elbow"],
 	"left_forearm": ["left_elbow", "left_wrist"],
