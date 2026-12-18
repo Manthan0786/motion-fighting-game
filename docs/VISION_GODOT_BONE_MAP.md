@@ -21,7 +21,7 @@
 | `human_left_ankle_3D` | `left_ankle` |
 | `human_right_ankle_3D` | `right_ankle` |
 
-Ingress: `Vector3(x, y, -z)` then subtract per-joint neutral when calibrated. See [POSE_COORDINATES.md](POSE_COORDINATES.md).
+Ingress: `Vector3(x, y, -z)` then subtract per-joint neutral only after **explicit** calibrate (`PoseCalibration.capture_now` via rig-debug **C** or training neutral step). Until then the avatar stays on mirror idle while UDP runs.
 
 ## Rig root basis (`PoseRigSpace.character_basis`)
 
