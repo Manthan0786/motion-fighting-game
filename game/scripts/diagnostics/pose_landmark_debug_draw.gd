@@ -1,8 +1,8 @@
 extends Node3D
-## Side-by-side landmark stick figure (calibrated UDP space) for retarget debug.
+## Side-by-side landmark stick figure in rig anchor space (mirror hips height).
 
 const BoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
-const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+const LayoutRes = preload("res://scripts/pose/pose_landmark_layout.gd")
 const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 
 @export var side_offset: Vector3 = Vector3(-1.35, 0, 0)
@@ -12,6 +12,7 @@ const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 var _root: Node3D
 var _joint_meshes: Dictionary = {}
 var _line_mesh: MeshInstance3D
+var _hint: Label3D
 
 
 func _ready() -> void:
@@ -28,27 +29,23 @@ func _ready() -> void:
 	mat.emission = Color(0.1, 0.45, 0.25)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_line_mesh.material_override = mat
+	_hint = Label3D.new()
+	_hint.name = "CalibrateHint"
+	_hint.text = "Press C — calibrate neutral"
+	_hint.font_size = 28
+	_hint.position = Vector3(0, 1.55, 0.15)
+	_hint.modulate = Color(1.0, 0.92, 0.35)
+	_hint.billboard = Label3D.BILLBOARD_ENABLED
+	_root.add_child(_hint)
 	if not PoseBus.pose_received.is_connected(_on_pose):
 		PoseBus.pose_received.connect(_on_pose)
 
 
 func _on_pose(packet) -> void:
-	var positions := _positions_from_packet(packet)
-	_draw_landmarks(positions)
-
-
-func _positions_from_packet(packet) -> Dictionary:
 	var calibration := _find_calibration()
-	var out: Dictionary = {}
-	for jname in packet.joints.keys():
-		var j = packet.joints[jname]
-		if not j.get("valid", false):
-			continue
-		var raw := Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
-		if calibration != null and calibration.tracking_enabled():
-			raw = calibration.corrected_position(jname, raw)
-		out[jname] = raw
-	return StatureRes.enrich_landmarks(out)
+	var raw_positions := LayoutRes.packet_to_joint_positions(packet, calibration)
+	var positions := LayoutRes.to_debug_rig_space(raw_positions)
+	_draw_landmarks(positions, calibration != null and calibration.tracking_enabled())
 
 
 func _find_calibration() -> PoseCalibrationRes:
@@ -58,10 +55,21 @@ func _find_calibration() -> PoseCalibrationRes:
 	return vis.get_node_or_null("PoseCalibration") as PoseCalibrationRes
 
 
-func _draw_landmarks(positions: Dictionary) -> void:
+func _draw_landmarks(positions: Dictionary, calibrated: bool) -> void:
+	_hint.visible = not calibrated
 	if positions.is_empty():
+		for jname in _joint_meshes.keys():
+			_joint_meshes[jname].visible = false
+		_line_mesh.mesh = null
 		return
-	for jname in positions.keys():
+	var used_joints: Dictionary = {}
+	for bone_name in BoneMapRes.DIRECTION_BONES.keys():
+		var pair: Array = BoneMapRes.DIRECTION_BONES[bone_name]
+		if not positions.has(pair[0]) or not positions.has(pair[1]):
+			continue
+		used_joints[pair[0]] = true
+		used_joints[pair[1]] = true
+	for jname in used_joints.keys():
 		_ensure_joint_mesh(jname)
 		var m: MeshInstance3D = _joint_meshes[jname]
 		m.position = positions[jname]
@@ -75,7 +83,7 @@ func _draw_landmarks(positions: Dictionary) -> void:
 		verts.append(positions[pair[1]])
 	_line_mesh.mesh = _lines_to_mesh(verts)
 	for jname in _joint_meshes.keys():
-		if not positions.has(jname):
+		if not used_joints.has(jname):
 			_joint_meshes[jname].visible = false
 
 

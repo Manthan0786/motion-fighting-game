@@ -22,7 +22,7 @@ func _on_stats(median_ms: float, p95_ms: float, rate_hz: float, fps: float) -> v
 		warn = "\n⚠ Rate≈0 — start MotionTracker UDP → 127.0.0.1:%d" % GameConfig.UDP_PORT
 	elif not alive and PoseBus.packets_accepted == 0:
 		warn = "\n⚠ No packets yet — bind UDP %d" % GameConfig.UDP_PORT
-	var cal_txt := "live" if PoseBus.mirror_tracking_enabled else "no (press C)"
+	var cal_txt := "yes" if PoseBus.mirror_tracking_enabled else "no (press C)"
 	_label.text = (
 		"Debug (F3)\nPose median=%.1f ms p95=%.1f ms\nRate=%.1f Hz  FPS=%.0f\nTracker=%s  rej=%d\nCalibrated=%s%s"
 		% [

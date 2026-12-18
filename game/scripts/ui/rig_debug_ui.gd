@@ -27,9 +27,11 @@ func _on_pose(packet) -> void:
 
 func _refresh(packet) -> void:
 	var cal := _find_calibration()
-	var cal_txt := "no"
-	if cal != null:
-		cal_txt = "live" if cal.tracking_enabled() else "no"
+	var cal_txt := "no — press C"
+	if cal != null and cal.tracking_enabled():
+		cal_txt = "yes"
+	elif PoseBus.mirror_tracking_enabled:
+		cal_txt = "yes"
 	var joints := 0
 	if packet != null:
 		joints = packet.joints.size()
@@ -57,6 +59,7 @@ func _on_calibrate() -> void:
 	var driver := $RigAvatar/HumanoidVisual/PoseRigDriver
 	if driver != null:
 		driver.calibrate_from_last()
+	_refresh(PoseBus.last_packet)
 
 
 func _find_calibration() -> PoseCalibrationRes:
