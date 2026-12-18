@@ -29,6 +29,7 @@ func _ready() -> void:
 	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
 	if enable_pose_rig:
 		_wire_pose_rig()
+		_wire_landmark_debug()
 
 
 func _process(delta: float) -> void:
@@ -62,9 +63,18 @@ func _wire_pose_rig() -> void:
 	driver.stable_freeze_enabled = false
 
 
+func _wire_landmark_debug() -> void:
+	var dbg := preload("res://scripts/diagnostics/pose_landmark_debug_draw.gd").new()
+	dbg.name = "LandmarkDebug"
+	dbg.side_offset = Vector3(-0.55, 0, 0)
+	add_child(dbg)
+
+
 func _build_pose_skeleton() -> void:
 	_pose_sk = Skeleton3D.new()
 	_pose_sk.name = "PoseSkeleton"
+	if enable_pose_rig:
+		_pose_sk.position = Vector3(0.55, 0, 0)
 	add_child(_pose_sk)
 	var hips_y := 0.92
 	var hips := _add_bone(_pose_sk, "hips", -1, Vector3(0, hips_y, 0))
@@ -89,7 +99,7 @@ func _load_display_model() -> void:
 	_model_root = packed.instantiate() as Node3D
 	_model_root.name = "DisplayModel"
 	_model_root.scale = Vector3(model_scale, model_scale, model_scale)
-	_model_root.position = Vector3(0, -0.04, 0)
+	_model_root.position = Vector3(0.55, -0.04, 0) if enable_pose_rig else Vector3(0, -0.04, 0)
 	add_child(_model_root)
 	_mesh_sk = _find_skeleton(_model_root)
 

@@ -1,0 +1,108 @@
+extends Node3D
+## Side-by-side landmark stick figure (calibrated UDP space) for retarget debug.
+
+const BoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
+const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+
+@export var side_offset: Vector3 = Vector3(-1.35, 0, 0)
+@export var joint_radius: float = 0.028
+@export var line_radius: float = 0.012
+
+var _root: Node3D
+var _joint_meshes: Dictionary = {}
+var _line_mesh: MeshInstance3D
+
+
+func _ready() -> void:
+	_root = Node3D.new()
+	_root.name = "LandmarkRoot"
+	_root.position = side_offset
+	add_child(_root)
+	_line_mesh = MeshInstance3D.new()
+	_line_mesh.name = "BoneLines"
+	_root.add_child(_line_mesh)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.2, 0.95, 0.55, 1)
+	mat.emission_enabled = true
+	mat.emission = Color(0.1, 0.45, 0.25)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_line_mesh.material_override = mat
+	if not PoseBus.pose_received.is_connected(_on_pose):
+		PoseBus.pose_received.connect(_on_pose)
+
+
+func _on_pose(packet) -> void:
+	var positions := _positions_from_packet(packet)
+	_draw_landmarks(positions)
+
+
+func _positions_from_packet(packet) -> Dictionary:
+	var calibration := _find_calibration()
+	var out: Dictionary = {}
+	for jname in packet.joints.keys():
+		var j = packet.joints[jname]
+		if not j.get("valid", false):
+			continue
+		var raw := Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
+		if calibration != null and calibration.calibrated:
+			raw = calibration.corrected_position(jname, raw)
+		out[jname] = raw
+	return StatureRes.enrich_landmarks(out)
+
+
+func _find_calibration() -> Node:
+	var vis := get_parent()
+	if vis == null:
+		return null
+	return vis.get_node_or_null("PoseCalibration")
+
+
+func _draw_landmarks(positions: Dictionary) -> void:
+	if positions.is_empty():
+		return
+	for jname in positions.keys():
+		_ensure_joint_mesh(jname)
+		var m: MeshInstance3D = _joint_meshes[jname]
+		m.position = positions[jname]
+		m.visible = true
+	var verts: PackedVector3Array = PackedVector3Array()
+	for bone_name in BoneMapRes.DIRECTION_BONES.keys():
+		var pair: Array = BoneMapRes.DIRECTION_BONES[bone_name]
+		if not positions.has(pair[0]) or not positions.has(pair[1]):
+			continue
+		verts.append(positions[pair[0]])
+		verts.append(positions[pair[1]])
+	_line_mesh.mesh = _lines_to_mesh(verts)
+	for jname in _joint_meshes.keys():
+		if not positions.has(jname):
+			_joint_meshes[jname].visible = false
+
+
+func _ensure_joint_mesh(jname: String) -> void:
+	if _joint_meshes.has(jname):
+		return
+	var mi := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = joint_radius
+	mi.mesh = sp
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.95, 0.85, 0.2)
+	mat.emission_enabled = true
+	mat.emission = Color(0.35, 0.28, 0.05)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = mat
+	mi.name = "J_%s" % jname
+	_root.add_child(mi)
+	_joint_meshes[jname] = mi
+
+
+func _lines_to_mesh(verts: PackedVector3Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if verts.is_empty():
+		return mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_LINES)
+	for v in verts:
+		st.add_vertex(v)
+	st.commit(mesh)
+	return mesh
