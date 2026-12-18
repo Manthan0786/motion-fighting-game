@@ -1,0 +1,64 @@
+extends RefCounted
+class_name PoseRigSpace
+## Landmark space → character rig basis and parent-local directions.
+
+## Bones solved in parent-before-child order.
+const SOLVE_ORDER: PackedStringArray = [
+	"spine", "neck", "head",
+	"left_upper_arm", "left_forearm",
+	"right_upper_arm", "right_forearm",
+	"left_upper_leg", "left_lower_leg",
+	"right_upper_leg", "right_lower_leg",
+]
+
+
+static func character_basis(positions: Dictionary) -> Basis:
+	if not positions.has("root") or not positions.has("spine"):
+		if positions.has("left_shoulder") and positions.has("right_shoulder"):
+			var y := Vector3.UP
+			if positions.has("center_shoulder"):
+				y = (positions["center_shoulder"] - (
+					(positions["left_hip"] + positions["right_hip"]) * 0.5
+					if positions.has("left_hip") and positions.has("right_hip")
+					else positions["center_shoulder"] + Vector3.DOWN * 0.2
+				)).normalized()
+			var x := (positions["right_shoulder"] - positions["left_shoulder"]).normalized()
+			return _orthonormal_basis(x, y)
+		return Basis.IDENTITY
+	var y_up := (positions["spine"] - positions["root"]).normalized()
+	if y_up.length_squared() < 0.01:
+		y_up = Vector3.UP
+	var x_right := Vector3.RIGHT
+	if positions.has("left_shoulder") and positions.has("right_shoulder"):
+		x_right = (positions["right_shoulder"] - positions["left_shoulder"]).normalized()
+	elif positions.has("left_hip") and positions.has("right_hip"):
+		x_right = (positions["right_hip"] - positions["left_hip"]).normalized()
+	return _orthonormal_basis(x_right, y_up)
+
+
+static func _orthonormal_basis(x_hint: Vector3, y_up: Vector3) -> Basis:
+	var y := y_up.normalized()
+	var z := x_hint.cross(y)
+	if z.length_squared() < 0.0001:
+		z = Vector3.FORWARD
+	z = z.normalized()
+	var x := y.cross(z).normalized()
+	return Basis(x, y, z)
+
+
+## World-space segment direction expressed in parent bone's global basis.
+static func direction_in_parent_space(
+	global_dir: Vector3,
+	parent_global_basis: Basis,
+) -> Vector3:
+	if global_dir.length_squared() < 0.0001:
+		return Vector3.ZERO
+	var d := global_dir.normalized()
+	return (parent_global_basis.inverse() * d).normalized()
+
+
+static func parent_global_basis(skeleton: Skeleton3D, bone_id: int, root_basis: Basis) -> Basis:
+	var parent_id := skeleton.get_bone_parent(bone_id)
+	if parent_id < 0:
+		return root_basis
+	return skeleton.get_bone_global_pose(parent_id).basis
