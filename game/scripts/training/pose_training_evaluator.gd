@@ -81,8 +81,11 @@ func step_satisfied(
 
 
 func _tracker_ready(positions: Dictionary, profile: Dictionary) -> bool:
-	if recent_rate_hz() < min_fresh_rate_hz:
-		last_quality_message = "Waiting for pose stream (check MotionTracker UDP)"
+	var bus_rate: float = PoseBus.receive_rate_hz()
+	if bus_rate < min_fresh_rate_hz and recent_rate_hz() < min_fresh_rate_hz:
+		last_quality_message = (
+			"No pose rate (F3 Rate=0) — start MotionTracker UDP → 127.0.0.1:47777, then retry"
+		)
 		return false
 	if not profile["upper_body_ok"]:
 		last_quality_message = profile["message"]

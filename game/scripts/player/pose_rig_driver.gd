@@ -62,13 +62,18 @@ func _process(delta: float) -> void:
 	var now_ns: int = Time.get_ticks_usec() * 1000
 	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
 	var fresh := _packet_is_fresh(now_ns)
-	var target := 1.0 if alive and fresh and _tracking_allowed() else 0.0
+	var stream_ok := PoseBus.receive_rate_hz() >= 3.0
+	var target := 1.0 if alive and fresh and stream_ok and _tracking_allowed() else 0.0
 	if PoseBus.last_packet != null:
 		var ts = PoseBus.last_packet.tracking_state
 		if int(ts) == int(PosePacketRes.TrackingState.LOST):
 			target = 0.0
-	_track_blend = move_toward(_track_blend, target, tracking_blend_speed * delta)
-	_apply_display_blend(delta)
+	if target <= 0.0:
+		_track_blend = 0.0
+		_snap_to_mirror_idle()
+	else:
+		_track_blend = move_toward(_track_blend, target, tracking_blend_speed * delta)
+		_apply_display_blend(delta)
 
 
 func _packet_is_fresh(now_ns: int) -> bool:
@@ -84,13 +89,14 @@ func _on_pose(packet) -> void:
 	if _skeleton == null:
 		return
 	var t_s := Time.get_ticks_msec() / 1000.0
-	var positions := StatureRes.enrich_landmarks(_landmark_positions(packet))
-	if positions.is_empty():
-		return
-	_history.push(positions, t_s)
-	if not _tracking_allowed():
+	if not _tracking_allowed() or PoseBus.receive_rate_hz() < 3.0:
 		_snap_to_mirror_idle()
 		return
+	var positions := StatureRes.enrich_landmarks(_landmark_positions(packet))
+	if positions.is_empty():
+		_snap_to_mirror_idle()
+		return
+	_history.push(positions, t_s)
 	positions = _anchor_root(positions)
 	var profile := StatureRes.tracking_profile(positions)
 	var mode: String = profile.get("mode", "none")
@@ -219,6 +225,11 @@ func _apply_display_blend(delta: float) -> void:
 		var target: Quaternion = _current_local.get(bone_name, _idle_local.get(bone_name, Quaternion.IDENTITY))
 		var current := _skeleton.get_bone_pose_rotation(bone_id)
 		_skeleton.set_bone_pose_rotation(bone_id, current.slerp(target, step))
+
+
+func snap_mirror_idle() -> void:
+	_track_blend = 0.0
+	_snap_to_mirror_idle()
 
 
 func calibrate_from_last() -> void:

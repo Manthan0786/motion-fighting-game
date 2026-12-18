@@ -10,6 +10,8 @@ var packets_accepted: int = 0
 var packets_rejected: int = 0
 var last_receive_time_ns: int = 0
 
+var _receive_times_s: Array[float] = []
+
 func is_seq_newer(incoming: int, previous: int) -> bool:
 	if previous < 0:
 		return true
@@ -18,7 +20,8 @@ func is_seq_newer(incoming: int, previous: int) -> bool:
 
 func accept_packet(packet, receive_time_ns: int, stale_threshold_ms: float) -> bool:
 	var age_ms: float = (receive_time_ns - packet.capture_timestamp_ns) / 1_000_000.0
-	if age_ms > stale_threshold_ms:
+	# Swift CACurrentMediaTime (boot) vs Godot engine ticks → age often negative; only reject positive stale.
+	if age_ms >= 0.0 and age_ms > stale_threshold_ms:
 		_note_reject("stale")
 		return false
 	if not is_seq_newer(packet.seq, last_seq):
@@ -28,8 +31,25 @@ func accept_packet(packet, receive_time_ns: int, stale_threshold_ms: float) -> b
 	last_packet = packet
 	last_receive_time_ns = receive_time_ns
 	packets_accepted += 1
+	_record_receive_time()
 	pose_received.emit(packet)
 	return true
+
+
+func receive_rate_hz() -> float:
+	_prune_receive_times(Time.get_ticks_msec() / 1000.0)
+	return float(_receive_times_s.size())
+
+
+func _record_receive_time() -> void:
+	var now_s: float = Time.get_ticks_msec() / 1000.0
+	_prune_receive_times(now_s)
+	_receive_times_s.append(now_s)
+
+
+func _prune_receive_times(now_s: float) -> void:
+	while _receive_times_s.size() > 0 and now_s - _receive_times_s[0] > 1.0:
+		_receive_times_s.pop_front()
 
 func _note_reject(reason: String) -> void:
 	packets_rejected += 1

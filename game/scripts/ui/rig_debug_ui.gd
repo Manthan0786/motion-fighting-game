@@ -35,7 +35,7 @@ func _refresh(packet) -> void:
 		joints = packet.joints.size()
 	var now_ns: int = Time.get_ticks_usec() * 1000
 	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
-	var rate_hz := float(_packet_times.size())
+	var rate_hz: float = PoseBus.receive_rate_hz()
 	var gap_ms := 0.0
 	if PoseBus.last_receive_time_ns > 0:
 		gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0

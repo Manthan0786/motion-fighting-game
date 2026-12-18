@@ -7,6 +7,7 @@ const RetargetRes = preload("res://scripts/characters/humanoid_bone_retarget.gd"
 const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 
 @export var enable_pose_rig: bool = false
+@export var show_landmark_debug: bool = true
 @export var outfit_color: Color = Color(0.95, 0.95, 0.92)
 @export var skin_color: Color = Color(0.92, 0.78, 0.62)
 @export var accent_color: Color = Color(0.12, 0.22, 0.55)
@@ -16,7 +17,10 @@ var _pose_sk: Skeleton3D
 var _mesh_sk: Skeleton3D
 var _model_root: Node3D
 var _calibration: PoseCalibrationRes
-var _display_blend: float = 1.0
+var _display_blend: float = 0.0
+
+const STREAM_MIN_HZ: float = 3.0
+const STREAM_FRESH_MS: float = 220.0
 
 
 func _ready() -> void:
@@ -31,7 +35,8 @@ func _ready() -> void:
 	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
 	if enable_pose_rig:
 		_wire_pose_rig()
-		_wire_landmark_debug()
+		if show_landmark_debug:
+			_wire_landmark_debug()
 
 
 func _process(delta: float) -> void:
@@ -44,8 +49,13 @@ func _process(delta: float) -> void:
 		var gap_ms := 9999.0
 		if PoseBus.last_receive_time_ns > 0:
 			gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
+		var rate_hz: float = PoseBus.receive_rate_hz()
+		var stream_ok: bool = rate_hz >= STREAM_MIN_HZ and gap_ms <= STREAM_FRESH_MS
 		var tracking_live: bool = _calibration != null and _calibration.tracking_enabled()
-		target = 1.0 if alive and gap_ms <= 220.0 and tracking_live else 0.0
+		target = 1.0 if alive and stream_ok and tracking_live else 0.0
+		if target <= 0.0:
+			_hold_mirror_idle_pose()
+			_display_blend = 0.0
 	_display_blend = move_toward(_display_blend, target, 6.0 * delta)
 	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, _display_blend)
 
@@ -54,8 +64,34 @@ func get_pose_skeleton() -> Skeleton3D:
 	return _pose_sk
 
 
+func enforce_mirror_idle(reset_calibration: bool = true) -> void:
+	if not enable_pose_rig or _pose_sk == null or _mesh_sk == null:
+		return
+	if reset_calibration and _calibration != null:
+		_calibration.reset()
+	_hold_mirror_idle_pose()
+	_display_blend = 0.0
+	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
+
+
+func hold_safe_mirror_pose() -> void:
+	_hold_mirror_idle_pose()
+	_display_blend = 0.0
+	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
+
+
+func _hold_mirror_idle_pose() -> void:
+	if _pose_sk == null or _mesh_sk == null:
+		return
+	var driver := get_node_or_null("PoseRigDriver")
+	if driver != null and driver.has_method("snap_mirror_idle"):
+		driver.snap_mirror_idle()
+	_apply_relaxed_mirror_idle(_pose_sk)
+	RetargetRes.apply_mesh_idle(_mesh_sk)
+
+
 func _wire_pose_rig() -> void:
-	var cal := preload("res://scripts/pose/pose_calibration.gd").new()
+	var cal := PoseCalibrationRes.new()
 	cal.name = "PoseCalibration"
 	add_child(cal)
 	_calibration = cal

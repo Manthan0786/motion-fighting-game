@@ -32,11 +32,17 @@ func _ready() -> void:
 	_steps = [
 		{
 			"kind": EvaluatorRes.StepKind.TRACKER_READY,
-			"prompt": "Connect MotionTracker → 127.0.0.1:47777\nTurn OFF tracker “Apply calibration to UDP”. Seated OK.",
+			"prompt": (
+				"Step 1 — Connect MotionTracker UDP → 127.0.0.1:47777\n"
+				+ "F3 must show Rate > 0 Hz (tracker “Apply calibration to UDP” OFF). Seated OK."
+			),
 		},
 		{
 			"kind": EvaluatorRes.StepKind.STAND_NEUTRAL,
-			"prompt": "Neutral upper body\nArms relaxed — hold still to calibrate (seated OK)",
+			"prompt": (
+				"Step 2 — Neutral upper body (calibrate)\n"
+				+ "Hold still — auto-calibrate — or press C when Rate > 0"
+			),
 		},
 		{
 			"kind": EvaluatorRes.StepKind.RAISE_ARMS,
@@ -59,10 +65,11 @@ func _ready() -> void:
 	_passed.fill(false)
 	_begin_step(0)
 	var vis := $PlayerFighter/HumanoidVisual
+	if vis != null and vis.has_method("enforce_mirror_idle"):
+		vis.show_landmark_debug = false
+		vis.enforce_mirror_idle(true)
 	_calibration = vis.get_node_or_null("PoseCalibration") as PoseCalibrationRes
 	_rig_driver = vis.get_node_or_null("PoseRigDriver")
-	if _calibration != null:
-		_calibration.reset()
 	if _rig_driver != null:
 		_rig_driver.stable_freeze_enabled = false
 	PoseBus.pose_received.connect(_on_pose)
@@ -72,9 +79,16 @@ func _process(delta: float) -> void:
 	_last_delta = delta
 	if _finished:
 		return
+	var rate_hz: float = PoseBus.receive_rate_hz()
 	var msg := _evaluator.last_quality_message
+	if rate_hz < _evaluator.min_fresh_rate_hz and _step_index <= 1:
+		if _step_index == 0:
+			msg = "Waiting for F3 Rate > 0 Hz — MotionTracker UDP → 127.0.0.1:47777"
+		elif msg.is_empty():
+			msg = "Rate>0 required — hold neutral or press C to calibrate when packets flow."
 	if not msg.is_empty():
 		_feedback_label.text = msg
+	_ensure_avatar_safe_pose()
 
 
 func _on_pose(packet) -> void:
@@ -169,3 +183,22 @@ func _on_retry_pressed() -> void:
 
 func _on_menu_pressed() -> void:
 	get_tree().change_scene_to_file("res://scenes/menus/main_menu.tscn")
+
+
+func _ensure_avatar_safe_pose() -> void:
+	var vis := $PlayerFighter/HumanoidVisual
+	if vis == null or not vis.has_method("enforce_mirror_idle"):
+		return
+	var tracking := _calibration != null and _calibration.tracking_enabled()
+	var rate_ok := PoseBus.receive_rate_hz() >= _evaluator.min_fresh_rate_hz
+	if not tracking or not rate_ok:
+		if vis.has_method("hold_safe_mirror_pose"):
+			vis.hold_safe_mirror_pose()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_C:
+		if _rig_driver != null:
+			_rig_driver.calibrate_from_last()
+			_neutral_calibrated = true
+			_feedback_label.text = "Calibrated (C) — continue drill"
