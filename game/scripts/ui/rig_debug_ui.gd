@@ -1,6 +1,7 @@
 extends Node3D
 
 const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
+const LayoutRes = preload("res://scripts/pose/pose_landmark_layout.gd")
 
 @onready var _status: Label = %Status
 @onready var _calibrate_btn: Button = %Calibrate
@@ -41,10 +42,17 @@ func _refresh(packet) -> void:
 	var gap_ms := 0.0
 	if PoseBus.last_receive_time_ns > 0:
 		gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
+	var sample := ""
+	if packet != null and cal != null:
+		var rig := LayoutRes.to_debug_rig_space(LayoutRes.packet_to_joint_positions(packet, cal))
+		for jname in ["root", "spine", "left_shoulder"]:
+			if rig.has(jname):
+				var p: Vector3 = rig[jname]
+				sample += "\n%s (%.2f, %.2f, %.2f)" % [jname, p.x, p.y, p.z]
 	_status.text = (
 		"seq=%s joints=%d cal=%s\n"
 		+ "tracker=%s rate≈%.0f Hz gap=%.0fms\n"
-		+ "Green stick = landmarks (left) vs avatar (right). C = calibrate."
+		+ "Green stick = landmarks (left) vs avatar (right). C = calibrate.%s"
 	) % [
 		str(packet.seq) if packet != null else "-",
 		joints,
@@ -52,6 +60,7 @@ func _refresh(packet) -> void:
 		"alive" if alive and gap_ms <= 250.0 else "stale/lost",
 		rate_hz,
 		gap_ms,
+		sample,
 	]
 
 

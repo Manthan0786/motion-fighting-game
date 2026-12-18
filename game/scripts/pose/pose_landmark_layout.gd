@@ -15,8 +15,8 @@ static func packet_to_joint_positions(packet, calibration) -> Dictionary:
 		if not j.get("valid", false):
 			continue
 		var raw := Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
-		if calibration != null and calibration.tracking_enabled():
-			raw = calibration.corrected_position(jname, raw)
+		if calibration != null:
+			raw = calibration.resolve_landmark(jname, raw)
 		out[jname] = raw
 	return out
 

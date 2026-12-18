@@ -69,7 +69,14 @@ func tracking_enabled() -> bool:
 
 func corrected_position(jname: String, raw: Vector3) -> Vector3:
 	if calibrated and neutral.has(jname):
-		return raw - neutral[jname]
+		return raw - (neutral[jname] as Vector3)
+	return raw
+
+
+## Full landmark coords for bone directions / debug (not delta-only).
+func resolve_landmark(jname: String, raw: Vector3) -> Vector3:
+	if tracking_enabled() and neutral.has(jname):
+		return (neutral[jname] as Vector3) + corrected_position(jname, raw)
 	return raw
 
 func _joint_to_position(j: Dictionary) -> Vector3:
