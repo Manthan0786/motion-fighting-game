@@ -6,6 +6,7 @@ const PoseBoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
 const StatureRes = preload("res://scripts/pose/pose_stature.gd")
 const RigSpaceRes = preload("res://scripts/pose/pose_rig_space.gd")
 const MotionHistoryRes = preload("res://scripts/pose/pose_motion_history.gd")
+const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 
 const LOWER_BODY_BONES: PackedStringArray = [
 	"left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg",
@@ -23,7 +24,7 @@ const LOWER_BODY_BONES: PackedStringArray = [
 @export var stable_freeze_after_s: float = 1.2
 
 var _skeleton: Skeleton3D
-var _calibration: Node
+var _calibration: PoseCalibrationRes
 var _bone_ids: Dictionary = {}
 var _idle_local: Dictionary = {}
 var _last_good_local: Dictionary = {}
@@ -40,7 +41,7 @@ func _ready() -> void:
 
 func _bind_skeleton() -> void:
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D
-	_calibration = get_node_or_null(calibration_path)
+	_calibration = get_node_or_null(calibration_path) as PoseCalibrationRes
 	if _skeleton == null:
 		push_error("PoseRigDriver: missing Skeleton3D at %s" % String(skeleton_path))
 		return

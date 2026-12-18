@@ -1,5 +1,7 @@
 extends Node3D
 
+const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
+
 @onready var _status: Label = %Status
 @onready var _calibrate_btn: Button = %Calibrate
 
@@ -57,8 +59,8 @@ func _on_calibrate() -> void:
 		driver.calibrate_from_last()
 
 
-func _find_calibration() -> Node:
-	return $RigAvatar/HumanoidVisual/PoseCalibration
+func _find_calibration() -> PoseCalibrationRes:
+	return $RigAvatar/HumanoidVisual/PoseCalibration as PoseCalibrationRes
 
 
 func _unhandled_input(event: InputEvent) -> void:

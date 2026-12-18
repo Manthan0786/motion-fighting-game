@@ -4,6 +4,7 @@ extends Node3D
 const MODEL_PATH: String = "res://assets/characters/cesium_man.glb"
 const SKIN_TEX_PATH: String = "res://assets/characters/cesium_man_0.jpg"
 const RetargetRes = preload("res://scripts/characters/humanoid_bone_retarget.gd")
+const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 
 @export var enable_pose_rig: bool = false
 @export var outfit_color: Color = Color(0.95, 0.95, 0.92)
@@ -14,7 +15,7 @@ const RetargetRes = preload("res://scripts/characters/humanoid_bone_retarget.gd"
 var _pose_sk: Skeleton3D
 var _mesh_sk: Skeleton3D
 var _model_root: Node3D
-var _calibration: Node
+var _calibration: PoseCalibrationRes
 var _display_blend: float = 1.0
 
 
@@ -43,11 +44,7 @@ func _process(delta: float) -> void:
 		var gap_ms := 9999.0
 		if PoseBus.last_receive_time_ns > 0:
 			gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
-		var tracking_live := (
-			_calibration != null
-			and _calibration.has_method("tracking_enabled")
-			and _calibration.tracking_enabled()
-		)
+		var tracking_live: bool = _calibration != null and _calibration.tracking_enabled()
 		target = 1.0 if alive and gap_ms <= 220.0 and tracking_live else 0.0
 	_display_blend = move_toward(_display_blend, target, 6.0 * delta)
 	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, _display_blend)

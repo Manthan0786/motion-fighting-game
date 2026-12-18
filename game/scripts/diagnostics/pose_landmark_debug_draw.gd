@@ -3,6 +3,7 @@ extends Node3D
 
 const BoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
 const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 
 @export var side_offset: Vector3 = Vector3(-1.35, 0, 0)
 @export var joint_radius: float = 0.028
