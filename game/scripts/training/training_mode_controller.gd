@@ -2,9 +2,10 @@ extends Node3D
 
 const EvaluatorRes = preload("res://scripts/training/pose_training_evaluator.gd")
 const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
 
 var _evaluator := EvaluatorRes.new()
-var _calibration: Node
+var _calibration: PoseCalibrationRes
 var _rig_driver: Node
 var _steps: Array[Dictionary] = []
 var _step_index: int = 0
@@ -58,7 +59,7 @@ func _ready() -> void:
 	_passed.fill(false)
 	_begin_step(0)
 	var vis := $PlayerFighter/HumanoidVisual
-	_calibration = vis.get_node_or_null("PoseCalibration")
+	_calibration = vis.get_node_or_null("PoseCalibration") as PoseCalibrationRes
 	_rig_driver = vis.get_node_or_null("PoseRigDriver")
 	if _calibration != null:
 		_calibration.reset()

@@ -51,11 +51,11 @@ func _positions_from_packet(packet) -> Dictionary:
 	return StatureRes.enrich_landmarks(out)
 
 
-func _find_calibration() -> Node:
+func _find_calibration() -> PoseCalibrationRes:
 	var vis := get_parent()
 	if vis == null:
 		return null
-	return vis.get_node_or_null("PoseCalibration")
+	return vis.get_node_or_null("PoseCalibration") as PoseCalibrationRes
 
 
 func _draw_landmarks(positions: Dictionary) -> void:
