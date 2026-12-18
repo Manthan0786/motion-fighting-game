@@ -1,0 +1,65 @@
+extends SceneTree
+
+const RigSpace = preload("res://scripts/pose/pose_rig_space.gd")
+const BoneMap = preload("res://scripts/pose/pose_bone_map.gd")
+const Stature = preload("res://scripts/pose/pose_stature.gd")
+
+
+func _neutral_seated() -> Dictionary:
+	return Stature.enrich_landmarks({
+		"root": Vector3(0, 1.02, 0),
+		"spine": Vector3(0, 1.28, 0),
+		"center_shoulder": Vector3(0, 1.38, 0),
+		"head": Vector3(0, 1.62, 0),
+		"left_shoulder": Vector3(-0.2, 1.35, 0),
+		"right_shoulder": Vector3(0.2, 1.35, 0),
+		"left_elbow": Vector3(-0.24, 1.15, 0),
+		"right_elbow": Vector3(0.24, 1.15, 0),
+		"left_wrist": Vector3(-0.22, 1.02, 0),
+		"right_wrist": Vector3(0.22, 1.02, 0),
+	})
+
+
+func _test_torso_basis() -> bool:
+	var p := _neutral_seated()
+	var b := RigSpace.character_basis(p)
+	var up := b.y
+	if up.dot(Vector3.UP) < 0.85:
+		push_error("torso basis Y not up: %s" % str(up))
+		return false
+	var x := b.x
+	if x.dot(Vector3.RIGHT) < 0.5:
+		push_error("torso basis X not right: %s" % str(x))
+		return false
+	return true
+
+
+func _test_neck_head_pairs() -> bool:
+	var neck: Array = BoneMap.DIRECTION_BONES["neck"]
+	var head: Array = BoneMap.DIRECTION_BONES["head"]
+	if neck[1] != "center_shoulder" or head[0] != "center_shoulder":
+		push_error("neck/head split missing center_shoulder anchor")
+		return false
+	return true
+
+
+func _test_parent_local_arm() -> bool:
+	var p := _neutral_seated()
+	var b := RigSpace.character_basis(p)
+	var dir := (p["left_elbow"] - p["left_shoulder"]).normalized()
+	var local := RigSpace.direction_in_parent_space(dir, b)
+	if local.length_squared() < 0.1:
+		push_error("arm dir collapsed in parent space")
+		return false
+	return true
+
+
+func _initialize() -> void:
+	if not _test_torso_basis():
+		quit(1)
+	if not _test_neck_head_pairs():
+		quit(1)
+	if not _test_parent_local_arm():
+		quit(1)
+	print("test_pose_retarget: all passed")
+	quit(0)
