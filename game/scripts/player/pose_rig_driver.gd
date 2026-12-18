@@ -1,9 +1,10 @@
 extends Node3D
-## Applies sparse pose landmarks to a Skeleton3D with safe fallbacks.
+## Applies sparse pose landmarks to a Skeleton3D (parent-local rotation from rest).
 
 const PosePacketRes = preload("res://scripts/pose/pose_packet.gd")
 const PoseBoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
 const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+const RigSpaceRes = preload("res://scripts/pose/pose_rig_space.gd")
 const MotionHistoryRes = preload("res://scripts/pose/pose_motion_history.gd")
 
 const LOWER_BODY_BONES: PackedStringArray = [
@@ -17,7 +18,7 @@ const LOWER_BODY_BONES: PackedStringArray = [
 @export var tracking_blend_speed: float = 5.0
 @export var fresh_packet_ms: float = 220.0
 @export var stable_speed_max: float = 0.28
-@export var max_bone_twist_deg: float = 68.0
+@export var max_bone_twist_deg: float = 72.0
 @export var stable_freeze_enabled: bool = false
 @export var stable_freeze_after_s: float = 1.2
 
@@ -117,9 +118,13 @@ func _on_pose(packet) -> void:
 func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool) -> void:
 	var t: float = clampf(blend, 0.0, 1.0)
 	var max_angle := deg_to_rad(max_bone_twist_deg)
-	for bone_name in _bone_ids.keys():
+	var char_basis: Basis = RigSpaceRes.character_basis(positions)
+	for bone_name in RigSpaceRes.SOLVE_ORDER:
+		if not _bone_ids.has(bone_name):
+			continue
 		if upper_only and bone_name in LOWER_BODY_BONES:
 			_current_local[bone_name] = _idle_local[bone_name]
+			_skeleton.set_bone_pose_rotation(_bone_ids[bone_name], _current_local[bone_name])
 			continue
 		var pair: Array = _bone_pair_for(bone_name, positions)
 		if pair.is_empty():
@@ -128,17 +133,22 @@ func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool)
 		var to_j: String = pair[1]
 		if not positions.has(from_j) or not positions.has(to_j):
 			continue
-		var dir: Vector3 = (positions[to_j] - positions[from_j])
-		if dir.length_squared() < 0.0001:
+		var dir_global: Vector3 = (positions[to_j] - positions[from_j])
+		if dir_global.length_squared() < 0.0001:
 			continue
-		dir = dir.normalized()
-		var rest: Vector3 = _bone_axis_rest_direction(bone_name)
+		dir_global = dir_global.normalized()
 		var bone_id: int = _bone_ids[bone_name]
+		var parent_basis := RigSpaceRes.parent_global_basis(_skeleton, bone_id, char_basis)
+		var dir_parent := RigSpaceRes.direction_in_parent_space(dir_global, parent_basis)
+		if dir_parent.length_squared() < 0.0001:
+			continue
+		var rest_dir := _bone_axis_rest_direction(bone_name)
 		var q_rest := _skeleton.get_bone_rest(bone_id).basis.get_rotation_quaternion()
-		var q_delta := _clamped_from_to(rest, dir, max_angle)
+		var q_delta := _clamped_from_to(rest_dir, dir_parent, max_angle)
 		var q_track := q_rest * q_delta
-		var q_target: Quaternion = _idle_local[bone_name].slerp(q_track, t * 0.88)
-		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.55)
+		var q_target: Quaternion = _idle_local[bone_name].slerp(q_track, t * 0.92)
+		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.62)
+		_skeleton.set_bone_pose_rotation(bone_id, _current_local[bone_name])
 		if not (upper_only and bone_name in LOWER_BODY_BONES):
 			_last_good_local[bone_name] = _current_local[bone_name]
 	if upper_only:
@@ -147,10 +157,10 @@ func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool)
 
 func _bone_pair_for(bone_name: String, positions: Dictionary) -> Array:
 	var pair: Array = PoseBoneMapRes.DIRECTION_BONES[bone_name]
-	var from_j: String = pair[0]
-	var to_j: String = pair[1]
 	if bone_name == "neck" and not positions.has("center_shoulder"):
-		return ["spine", "head"]
+		return ["spine", "head"] if positions.has("head") else []
+	if bone_name == "head" and not positions.has("center_shoulder"):
+		return []
 	return pair
 
 
@@ -167,6 +177,8 @@ func _lock_lower_body() -> void:
 	for bone_name in LOWER_BODY_BONES:
 		if _idle_local.has(bone_name):
 			_current_local[bone_name] = _idle_local[bone_name]
+			if _bone_ids.has(bone_name):
+				_skeleton.set_bone_pose_rotation(_bone_ids[bone_name], _current_local[bone_name])
 
 
 func _blend_toward_idle(weight: float, keep_upper: bool) -> void:
