@@ -17,6 +17,7 @@ func reset() -> void:
 	explicit_neutral_captured = false
 	neutral.clear()
 	_samples.clear()
+	PoseBus.set_mirror_tracking(false)
 
 func ingest_packet(packet) -> void:
 	if int(packet.tracking_state) == int(PosePacketRes.TrackingState.LOST):
@@ -59,6 +60,7 @@ func capture_now(packet) -> void:
 	_samples.append(packet.joints.duplicate(true))
 	_finalize_neutral()
 	explicit_neutral_captured = true
+	PoseBus.set_mirror_tracking(true)
 
 
 func tracking_enabled() -> bool:

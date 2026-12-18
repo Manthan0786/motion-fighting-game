@@ -9,6 +9,8 @@ var last_seq: int = -1
 var packets_accepted: int = 0
 var packets_rejected: int = 0
 var last_receive_time_ns: int = 0
+## True after explicit mirror calibrate (`capture_now` / C) on an avatar.
+var mirror_tracking_enabled: bool = false
 
 var _receive_times_s: Array[float] = []
 
@@ -34,6 +36,10 @@ func accept_packet(packet, receive_time_ns: int, stale_threshold_ms: float) -> b
 	_record_receive_time()
 	pose_received.emit(packet)
 	return true
+
+
+func set_mirror_tracking(enabled: bool) -> void:
+	mirror_tracking_enabled = enabled
 
 
 func receive_rate_hz() -> float:

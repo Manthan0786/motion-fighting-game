@@ -32,9 +32,14 @@ static func character_basis(positions: Dictionary) -> Basis:
 			).normalized()
 			return _orthonormal_basis(x, y)
 		return Basis.IDENTITY
-	var y_up: Vector3 = (_pos(positions, "spine") - _pos(positions, "root")).normalized()
-	if y_up.length_squared() < 0.01:
+	var y_up: Vector3 = (_pos(positions, "spine") - _pos(positions, "root"))
+	if y_up.length_squared() < 0.0004:
+		if positions.has("center_shoulder") and positions.has("left_shoulder"):
+			y_up = _pos(positions, "center_shoulder") - _pos(positions, "root")
+	if y_up.length_squared() < 0.0004:
 		y_up = Vector3.UP
+	else:
+		y_up = y_up.normalized()
 	var x_right: Vector3 = Vector3.RIGHT
 	if positions.has("left_shoulder") and positions.has("right_shoulder"):
 		x_right = (

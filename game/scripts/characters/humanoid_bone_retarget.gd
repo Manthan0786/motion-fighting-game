@@ -17,6 +17,8 @@ const MODEL_TO_POSE: Dictionary = {
 }
 
 ## Mirror-relaxed idle (aligned with FighterHumanoidVisual._apply_relaxed_mirror_idle).
+const DISPLAY_MAX_TWIST_DEG: float = 52.0
+
 const MESH_IDLE_OFFSET: Dictionary = {
 	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(10), 0, deg_to_rad(-8)),
 	"Skeleton_arm_joint_R": Vector3(deg_to_rad(10), 0, deg_to_rad(8)),
@@ -67,7 +69,8 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 		var tracked_q := pose_sk.get_bone_pose_rotation(pid)
 		var idle_e: Vector3 = MESH_IDLE_OFFSET.get(mesh_name, Vector3.ZERO)
 		var idle_q := rest_q * Quaternion.from_euler(idle_e)
-		mesh_sk.set_bone_pose_rotation(mid, idle_q.slerp(tracked_q, blend))
+		var posed: Quaternion = idle_q.slerp(tracked_q, blend)
+		mesh_sk.set_bone_pose_rotation(mid, _clamp_twist_from_idle(idle_q, posed))
 	var head_id := pose_sk.find_bone("head")
 	var neck_mesh := mesh_sk.find_bone("Skeleton_neck_joint_2")
 	if head_id >= 0 and neck_mesh >= 0:
@@ -76,4 +79,13 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 		var merged := neck_q.slerp(head_q, 0.35)
 		var rest_n := mesh_sk.get_bone_rest(neck_mesh).basis.get_rotation_quaternion()
 		var idle_n := rest_n * Quaternion.from_euler(MESH_IDLE_OFFSET.get("Skeleton_neck_joint_2", Vector3.ZERO))
-		mesh_sk.set_bone_pose_rotation(neck_mesh, idle_n.slerp(merged, blend))
+		var posed_n: Quaternion = idle_n.slerp(merged, blend)
+		mesh_sk.set_bone_pose_rotation(neck_mesh, _clamp_twist_from_idle(idle_n, posed_n))
+
+
+static func _clamp_twist_from_idle(idle_q: Quaternion, posed_q: Quaternion) -> Quaternion:
+	var max_rad := deg_to_rad(DISPLAY_MAX_TWIST_DEG)
+	var ang: float = idle_q.angle_to(posed_q)
+	if ang <= max_rad or ang < 0.0001:
+		return posed_q
+	return idle_q.slerp(posed_q, max_rad / ang)

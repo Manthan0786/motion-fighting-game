@@ -19,7 +19,8 @@ const LOWER_BODY_BONES: PackedStringArray = [
 @export var tracking_blend_speed: float = 5.0
 @export var fresh_packet_ms: float = 220.0
 @export var stable_speed_max: float = 0.28
-@export var max_bone_twist_deg: float = 72.0
+@export var max_bone_twist_deg: float = 58.0
+@export var seated_max_twist_deg: float = 42.0
 @export var stable_freeze_enabled: bool = false
 @export var stable_freeze_after_s: float = 1.2
 
@@ -32,6 +33,8 @@ var _current_local: Dictionary = {}
 var _track_blend: float = 0.0
 var _stable_timer: float = 0.0
 var _upper_only: bool = false
+var _neutral_landmarks: Dictionary = {}
+var _reference_local: Dictionary = {}
 var _history := MotionHistoryRes.new()
 
 
@@ -90,6 +93,7 @@ func _on_pose(packet) -> void:
 		return
 	var t_s := Time.get_ticks_msec() / 1000.0
 	if not _tracking_allowed() or PoseBus.receive_rate_hz() < 3.0:
+		_clear_tracking_reference()
 		_snap_to_mirror_idle()
 		return
 	var positions := StatureRes.enrich_landmarks(_landmark_positions(packet))
@@ -123,8 +127,11 @@ func _on_pose(packet) -> void:
 
 
 func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool) -> void:
+	if _neutral_landmarks.is_empty() or _reference_local.is_empty():
+		_snap_to_mirror_idle()
+		return
 	var t: float = clampf(blend, 0.0, 1.0)
-	var max_angle := deg_to_rad(max_bone_twist_deg)
+	var max_angle: float = _max_twist_rad(upper_only)
 	var char_basis: Basis = RigSpaceRes.character_basis(positions)
 	for bone_name in RigSpaceRes.SOLVE_ORDER:
 		if not _bone_ids.has(bone_name):
@@ -133,28 +140,27 @@ func _solve_tracking_pose(positions: Dictionary, blend: float, upper_only: bool)
 			_current_local[bone_name] = _idle_local[bone_name]
 			_skeleton.set_bone_pose_rotation(_bone_ids[bone_name], _current_local[bone_name])
 			continue
-		var pair: Array = _bone_pair_for(bone_name, positions)
-		if pair.is_empty():
-			continue
-		var from_j: String = pair[0]
-		var to_j: String = pair[1]
-		if not positions.has(from_j) or not positions.has(to_j):
-			continue
-		var dir_global: Vector3 = (positions[to_j] - positions[from_j])
+		var dir_global: Vector3 = _segment_dir_global(bone_name, positions)
 		if dir_global.length_squared() < 0.0001:
 			continue
-		dir_global = dir_global.normalized()
 		var bone_id: int = _bone_ids[bone_name]
 		var parent_basis := RigSpaceRes.parent_global_basis(_skeleton, bone_id, char_basis)
 		var dir_parent := RigSpaceRes.direction_in_parent_space(dir_global, parent_basis)
 		if dir_parent.length_squared() < 0.0001:
 			continue
-		var rest_dir := _bone_axis_rest_direction(bone_name)
-		var q_rest := _skeleton.get_bone_rest(bone_id).basis.get_rotation_quaternion()
-		var q_delta := _clamped_from_to(rest_dir, dir_parent, max_angle)
-		var q_track := q_rest * q_delta
-		var q_target: Quaternion = _idle_local[bone_name].slerp(q_track, t * 0.92)
-		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.62)
+		var neutral_global: Vector3 = _segment_dir_global(bone_name, _neutral_landmarks)
+		var neutral_parent: Vector3 = (
+			RigSpaceRes.direction_in_parent_space(neutral_global, parent_basis)
+			if neutral_global.length_squared() > 0.0001
+			else _bone_axis_rest_direction(bone_name)
+		)
+		if neutral_parent.length_squared() < 0.0001:
+			continue
+		var q_ref: Quaternion = _reference_local.get(bone_name, _idle_local[bone_name])
+		var q_delta := _clamped_from_to(neutral_parent, dir_parent, max_angle)
+		var q_track: Quaternion = q_ref * q_delta
+		var q_target: Quaternion = q_ref.slerp(q_track, t * 0.72)
+		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.42)
 		_skeleton.set_bone_pose_rotation(bone_id, _current_local[bone_name])
 		if not (upper_only and bone_name in LOWER_BODY_BONES):
 			_last_good_local[bone_name] = _current_local[bone_name]
@@ -236,9 +242,13 @@ func calibrate_from_last() -> void:
 	if _calibration == null or PoseBus.last_packet == null:
 		return
 	_calibration.capture_now(PoseBus.last_packet)
+	var positions := StatureRes.enrich_landmarks(_landmark_positions(PoseBus.last_packet))
+	positions = _anchor_root(positions)
+	_rebuild_reference_pose(positions)
 	for bone_name in _bone_ids.keys():
 		_current_local[bone_name] = _idle_local[bone_name]
 		_last_good_local[bone_name] = _idle_local[bone_name]
+	_snap_to_mirror_idle()
 
 
 func _landmark_positions(packet) -> Dictionary:
@@ -263,6 +273,38 @@ func _is_stable_full_body(positions: Dictionary) -> bool:
 		if _history.velocity(jname, 0.2).length() > stable_speed_max:
 			return false
 	return true
+
+
+func _max_twist_rad(upper_only: bool) -> float:
+	if upper_only:
+		return deg_to_rad(minf(max_bone_twist_deg, seated_max_twist_deg))
+	return deg_to_rad(max_bone_twist_deg)
+
+
+func _segment_dir_global(bone_name: String, positions: Dictionary) -> Vector3:
+	var pair: Array = _bone_pair_for(bone_name, positions)
+	if pair.is_empty():
+		return Vector3.ZERO
+	var from_j: String = pair[0]
+	var to_j: String = pair[1]
+	if not positions.has(from_j) or not positions.has(to_j):
+		return Vector3.ZERO
+	var delta: Vector3 = (positions[to_j] as Vector3) - (positions[from_j] as Vector3)
+	if delta.length_squared() < 0.0001:
+		return Vector3.ZERO
+	return delta.normalized()
+
+
+func _rebuild_reference_pose(positions: Dictionary) -> void:
+	_neutral_landmarks = positions.duplicate(true)
+	_reference_local.clear()
+	for bone_name in _bone_ids.keys():
+		_reference_local[bone_name] = _idle_local[bone_name]
+
+
+func _clear_tracking_reference() -> void:
+	_neutral_landmarks.clear()
+	_reference_local.clear()
 
 
 func _clamped_from_to(rest: Vector3, target: Vector3, max_angle: float) -> Quaternion:

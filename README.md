@@ -40,7 +40,7 @@ godot4 --path .
 
 Main menu: rig debug, keyboard fight, motion fight. **F3** — latency overlay (Rate = accepted UDP packets/s; needs MotionTracker streaming).
 
-**Pose training checklist:** (1) MotionTracker → enable **Stream pose to Godot** on **127.0.0.1:47777**. (2) Open training; **F3 Rate must be > 0 Hz** before step 1 completes. (3) On step 2, hold neutral or press **C** to calibrate. Leave tracker **Apply calibration to UDP** off unless you use Swift-side neutral.
+**Pose / rig debug checklist:** (1) MotionTracker → **Stream pose to Godot** `127.0.0.1:47777`. (2) **F3**: `Rate > 0`, `Tracker=alive`. (3) Seated in frame → press **C** → **F3 `Calibrated=live`**. (4) Move upper body; legs stay mirror-seated until standing full-body. Leave **Apply calibration to UDP** off in the tracker unless using Swift neutral.
 
 Synthetic UDP (no camera):
 
