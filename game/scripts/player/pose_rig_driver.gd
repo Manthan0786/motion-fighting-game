@@ -12,7 +12,7 @@ const LOWER_BODY_BONES: PackedStringArray = [
 ]
 
 @export var skeleton_path: NodePath = ^"../Skeleton3D"
-@export var calibration_path: NodePath = ^"../../PoseCalibration"
+@export var calibration_path: NodePath = ^"../PoseCalibration"
 @export var auto_calibrate_on_stream: bool = false
 @export var rotation_smooth: float = 14.0
 @export var tracking_blend_speed: float = 5.0
@@ -61,7 +61,7 @@ func _process(delta: float) -> void:
 	var now_ns: int = Time.get_ticks_usec() * 1000
 	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
 	var fresh := _packet_is_fresh(now_ns)
-	var target := 1.0 if alive and fresh else 0.0
+	var target := 1.0 if alive and fresh and _tracking_allowed() else 0.0
 	if PoseBus.last_packet != null:
 		var ts = PoseBus.last_packet.tracking_state
 		if int(ts) == int(PosePacketRes.TrackingState.LOST):
@@ -87,10 +87,10 @@ func _on_pose(packet) -> void:
 	if positions.is_empty():
 		return
 	_history.push(positions, t_s)
-	var calibrated: bool = _calibration != null and _calibration.calibrated
-	if not calibrated:
-		_blend_toward_idle(1.0, false)
+	if not _tracking_allowed():
+		_snap_to_mirror_idle()
 		return
+	positions = _anchor_root(positions)
 	var profile := StatureRes.tracking_profile(positions)
 	var mode: String = profile.get("mode", "none")
 	_upper_only = mode == "upper_body"
@@ -181,6 +181,27 @@ func _lock_lower_body() -> void:
 				_skeleton.set_bone_pose_rotation(_bone_ids[bone_name], _current_local[bone_name])
 
 
+func _tracking_allowed() -> bool:
+	return _calibration != null and _calibration.tracking_enabled()
+
+
+func _snap_to_mirror_idle() -> void:
+	for bone_name in _bone_ids.keys():
+		var idle_q: Quaternion = _idle_local.get(bone_name, Quaternion.IDENTITY)
+		_current_local[bone_name] = idle_q
+		_skeleton.set_bone_pose_rotation(_bone_ids[bone_name], idle_q)
+
+
+func _anchor_root(positions: Dictionary) -> Dictionary:
+	if not positions.has("root"):
+		return positions
+	var origin: Vector3 = positions["root"] as Vector3
+	var out: Dictionary = {}
+	for key in positions.keys():
+		out[key] = (positions[key] as Vector3) - origin
+	return out
+
+
 func _blend_toward_idle(weight: float, keep_upper: bool) -> void:
 	var w := clampf(weight, 0.0, 1.0)
 	for bone_name in _bone_ids.keys():
@@ -215,7 +236,7 @@ func _landmark_positions(packet) -> Dictionary:
 		if not j.get("valid", false):
 			continue
 		var raw := Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
-		if _calibration != null and _calibration.calibrated:
+		if _calibration != null and _calibration.tracking_enabled():
 			raw = _calibration.corrected_position(jname, raw)
 		out[jname] = raw
 	return out

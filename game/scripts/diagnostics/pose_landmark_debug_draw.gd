@@ -44,7 +44,7 @@ func _positions_from_packet(packet) -> Dictionary:
 		if not j.get("valid", false):
 			continue
 		var raw := Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
-		if calibration != null and calibration.calibrated:
+		if calibration != null and calibration.tracking_enabled():
 			raw = calibration.corrected_position(jname, raw)
 		out[jname] = raw
 	return StatureRes.enrich_landmarks(out)

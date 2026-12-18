@@ -143,7 +143,7 @@ func _positions_from_packet(packet) -> Dictionary:
 		if not j.get("valid", false):
 			continue
 		var raw := Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
-		if _calibration != null and _calibration.calibrated:
+		if _calibration != null and _calibration.tracking_enabled():
 			raw = _calibration.corrected_position(jname, raw)
 		out[jname] = raw
 	return out

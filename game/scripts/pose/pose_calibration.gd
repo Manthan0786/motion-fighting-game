@@ -4,6 +4,8 @@ extends Node
 const PosePacketRes = preload("res://scripts/pose/pose_packet.gd")
 
 var calibrated: bool = false
+## True only after `capture_now` (button / training step), not auto-ingest.
+var explicit_neutral_captured: bool = false
 var neutral: Dictionary = {}  # joint -> Vector3
 
 @export var sample_frames_required: int = 15
@@ -12,6 +14,7 @@ var _samples: Array[Dictionary] = []
 
 func reset() -> void:
 	calibrated = false
+	explicit_neutral_captured = false
 	neutral.clear()
 	_samples.clear()
 
@@ -29,11 +32,6 @@ func ingest_packet(packet) -> void:
 			_samples.append(packet.joints.duplicate(true))
 			if _samples.size() >= sample_frames_required:
 				_finalize_neutral()
-
-func capture_now(packet) -> void:
-	reset()
-	_samples.append(packet.joints.duplicate(true))
-	_finalize_neutral()
 
 func _finalize_neutral() -> void:
 	var sums: Dictionary = {}
@@ -54,6 +52,18 @@ func _finalize_neutral() -> void:
 			neutral[jname] = sums[jname] / float(counts[jname])
 	calibrated = true
 	_samples.clear()
+
+
+func capture_now(packet) -> void:
+	reset()
+	_samples.append(packet.joints.duplicate(true))
+	_finalize_neutral()
+	explicit_neutral_captured = true
+
+
+func tracking_enabled() -> bool:
+	return calibrated and explicit_neutral_captured
+
 
 func corrected_position(jname: String, raw: Vector3) -> Vector3:
 	if calibrated and neutral.has(jname):

@@ -14,6 +14,7 @@ const RetargetRes = preload("res://scripts/characters/humanoid_bone_retarget.gd"
 var _pose_sk: Skeleton3D
 var _mesh_sk: Skeleton3D
 var _model_root: Node3D
+var _calibration: Node
 var _display_blend: float = 1.0
 
 
@@ -42,7 +43,12 @@ func _process(delta: float) -> void:
 		var gap_ms := 9999.0
 		if PoseBus.last_receive_time_ns > 0:
 			gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
-		target = 1.0 if alive and gap_ms <= 220.0 else 0.0
+		var tracking_live := (
+			_calibration != null
+			and _calibration.has_method("tracking_enabled")
+			and _calibration.tracking_enabled()
+		)
+		target = 1.0 if alive and gap_ms <= 220.0 and tracking_live else 0.0
 	_display_blend = move_toward(_display_blend, target, 6.0 * delta)
 	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, _display_blend)
 
@@ -55,6 +61,8 @@ func _wire_pose_rig() -> void:
 	var cal := preload("res://scripts/pose/pose_calibration.gd").new()
 	cal.name = "PoseCalibration"
 	add_child(cal)
+	_calibration = cal
+	_display_blend = 0.0
 	var driver := preload("res://scripts/player/pose_rig_driver.gd").new()
 	driver.name = "PoseRigDriver"
 	add_child(driver)

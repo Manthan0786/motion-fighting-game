@@ -25,7 +25,9 @@ func _on_pose(packet) -> void:
 
 func _refresh(packet) -> void:
 	var cal := _find_calibration()
-	var cal_txt := "yes" if cal != null and cal.calibrated else "no"
+	var cal_txt := "no"
+	if cal != null:
+		cal_txt = "live" if cal.tracking_enabled() else "no"
 	var joints := 0
 	if packet != null:
 		joints = packet.joints.size()
