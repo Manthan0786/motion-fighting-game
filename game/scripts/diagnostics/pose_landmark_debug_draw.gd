@@ -35,7 +35,7 @@ func _ready() -> void:
 	_hint.font_size = 28
 	_hint.position = Vector3(0, 1.55, 0.15)
 	_hint.modulate = Color(1.0, 0.92, 0.35)
-	_hint.billboard = Label3D.BILLBOARD_ENABLED
+	_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_root.add_child(_hint)
 	if not PoseBus.pose_received.is_connected(_on_pose):
 		PoseBus.pose_received.connect(_on_pose)
