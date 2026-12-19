@@ -5,6 +5,7 @@ const MODEL_PATH: String = "res://assets/characters/cesium_man.glb"
 const SKIN_TEX_PATH: String = "res://assets/characters/cesium_man_0.jpg"
 const RetargetRes = preload("res://scripts/characters/humanoid_bone_retarget.gd")
 const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
+const PoseSkelBuild = preload("res://tests/pose_test_skeleton.gd")
 
 @export var enable_pose_rig: bool = false
 @export var show_landmark_debug: bool = true
@@ -28,19 +29,26 @@ func _ready() -> void:
 	_load_display_model()
 	_tint_display_meshes()
 	if enable_pose_rig:
-		_apply_relaxed_mirror_idle(_pose_sk)
-	else:
-		_apply_fight_idle(_pose_sk)
-	RetargetRes.apply_mesh_idle(_mesh_sk)
-	RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
-	if enable_pose_rig:
+		_pose_sk.reset_bone_poses()
 		_wire_pose_rig()
 		if show_landmark_debug:
 			_wire_landmark_debug()
+	else:
+		_apply_fight_idle(_pose_sk)
+	RetargetRes.apply_mesh_idle(_mesh_sk)
+	if enable_pose_rig:
+		RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
+	else:
+		RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 0.0)
 
 
 func _process(delta: float) -> void:
 	if _pose_sk == null or _mesh_sk == null:
+		return
+	var driver = get_pose_rig_driver()
+	if driver != null and driver.has_method("is_debug_pose_hold") and driver.is_debug_pose_hold():
+		_display_blend = 1.0
+		RetargetRes.apply_pose_to_display(_pose_sk, _mesh_sk, 1.0)
 		return
 	var target := 1.0
 	if enable_pose_rig:
@@ -88,7 +96,10 @@ func _hold_mirror_idle_pose() -> void:
 	var driver := get_node_or_null("PoseRigDriver")
 	if driver != null and driver.has_method("snap_mirror_idle"):
 		driver.snap_mirror_idle()
-	_apply_relaxed_mirror_idle(_pose_sk)
+	if enable_pose_rig:
+		_pose_sk.reset_bone_poses()
+	else:
+		_apply_relaxed_mirror_idle(_pose_sk)
 	RetargetRes.apply_mesh_idle(_mesh_sk)
 
 
@@ -114,25 +125,9 @@ func _wire_landmark_debug() -> void:
 
 
 func _build_pose_skeleton() -> void:
-	_pose_sk = Skeleton3D.new()
-	_pose_sk.name = "PoseSkeleton"
+	_pose_sk = PoseSkelBuild.build(self)
 	if enable_pose_rig:
 		_pose_sk.position = Vector3(0.55, 0, 0)
-	add_child(_pose_sk)
-	var hips_y := 0.92
-	var hips := _add_bone(_pose_sk, "hips", -1, Vector3(0, hips_y, 0))
-	var spine := _add_bone(_pose_sk, "spine", hips, Vector3(0, 0.34, 0))
-	var neck := _add_bone(_pose_sk, "neck", spine, Vector3(0, 0.15, 0))
-	_add_bone(_pose_sk, "head", neck, Vector3(0, 0.17, 0))
-	var lua := _add_bone(_pose_sk, "left_upper_arm", spine, Vector3(-0.27, 0.02, 0))
-	_add_bone(_pose_sk, "left_forearm", lua, Vector3(-0.27, 0, 0))
-	var rua := _add_bone(_pose_sk, "right_upper_arm", spine, Vector3(0.27, 0.02, 0))
-	_add_bone(_pose_sk, "right_forearm", rua, Vector3(0.27, 0, 0))
-	var lul := _add_bone(_pose_sk, "left_upper_leg", hips, Vector3(-0.1, -0.42, 0))
-	_add_bone(_pose_sk, "left_lower_leg", lul, Vector3(0, -0.4, 0))
-	var rul := _add_bone(_pose_sk, "right_upper_leg", hips, Vector3(0.1, -0.42, 0))
-	_add_bone(_pose_sk, "right_lower_leg", rul, Vector3(0, -0.4, 0))
-	_pose_sk.reset_bone_poses()
 
 
 func get_calibration() -> PoseCalibrationRes:
@@ -145,6 +140,13 @@ func get_display_skeleton() -> Skeleton3D:
 
 func get_pose_rig_driver():
 	return get_node_or_null("PoseRigDriver")
+
+
+func set_debug_visibility(pose_only: bool, mesh_only: bool) -> void:
+	if _pose_sk != null:
+		_pose_sk.visible = not mesh_only
+	if _model_root != null:
+		_model_root.visible = not pose_only
 
 
 func _pose_bus() -> Node:

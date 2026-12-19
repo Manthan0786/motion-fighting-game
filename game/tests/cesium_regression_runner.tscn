@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/cesium_visible_regression.gd" id="1"]
+
+[node name="CesiumRegressionRunner" type="Node3D"]
+script = ExtResource("1")
+
+[node name="RegressionCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.97437, 0.224951, 0, -0.224951, 0.97437, 0.55, 1.45, 2.6)
+fov = 40.0
+current = true
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-48, 35, 0)

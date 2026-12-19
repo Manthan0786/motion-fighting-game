@@ -38,6 +38,7 @@ var _neutral_landmarks: Dictionary = {}
 var _neutral_parent_dirs: Dictionary = {}  # bone_name -> unit dir in parent basis at calibrate
 var _reference_local: Dictionary = {}
 var _history := MotionHistoryRes.new()
+var _debug_pose_hold: bool = false
 
 const HEAD_TRACK_BLEND: float = 0.22
 
@@ -67,6 +68,9 @@ func _bind_skeleton() -> void:
 
 func _process(delta: float) -> void:
 	if _skeleton == null:
+		return
+	if _debug_pose_hold:
+		_apply_display_blend(delta)
 		return
 	var bus := _pose_bus()
 	var now_ns: int = Time.get_ticks_usec() * 1000
@@ -172,25 +176,15 @@ func _solve_tracking_pose(
 		var target_parent: Vector3 = RigSpaceRes.direction_in_parent_space(dir_global, parent_basis)
 		if target_parent.length_squared() < 0.0001:
 			continue
-		var neutral_parent: Vector3 = _neutral_parent_dirs.get(bone_name, Vector3.ZERO) as Vector3
-		if neutral_parent.length_squared() < 0.0001:
-			var neutral_global: Vector3 = _segment_dir_global(bone_name, _neutral_landmarks)
-			neutral_parent = (
-				RigSpaceRes.direction_in_parent_space(neutral_global, parent_basis)
-				if neutral_global.length_squared() > 0.0001
-				else RigSpaceRes.rest_axis_parent_local(_skeleton, bone_id)
-			)
-		if neutral_parent.length_squared() < 0.0001:
-			continue
 		var rest_axis: Vector3 = RigSpaceRes.rest_axis_parent_local(_skeleton, bone_id)
 		if rest_axis.length_squared() < 0.0001:
-			rest_axis = neutral_parent
+			rest_axis = target_parent
 		var q_ref: Quaternion = _reference_local.get(bone_name, _idle_local[bone_name])
-		var q_delta := _clamped_from_to(neutral_parent, target_parent, max_angle)
+		var q_aim := _clamped_from_to(rest_axis, target_parent, max_angle)
 		var bone_t: float = t
 		if bone_name == "head" or bone_name == "neck":
 			bone_t *= HEAD_TRACK_BLEND if basis_q < 0.35 else minf(HEAD_TRACK_BLEND * 2.0, 1.0)
-		var q_track: Quaternion = q_ref * q_delta
+		var q_track: Quaternion = _idle_local[bone_name] * q_aim
 		var q_target: Quaternion = q_ref.slerp(q_track, bone_t)
 		if t >= 0.98:
 			_current_local[bone_name] = q_target
@@ -272,6 +266,7 @@ func _apply_display_blend(delta: float) -> void:
 
 
 func snap_mirror_idle() -> void:
+	_debug_pose_hold = false
 	_track_blend = 0.0
 	_snap_to_mirror_idle()
 
@@ -309,14 +304,25 @@ func calibrate_from_last() -> bool:
 ## Test / debug: capture neutral reference from enriched world landmarks (meters, unanchored).
 func debug_calibrate_landmarks(positions: Dictionary) -> bool:
 	if _skeleton == null:
+		_bind_skeleton()
+	if _skeleton == null:
 		return false
+	if _bone_ids.is_empty():
+		for bone_name in PoseBoneMapRes.DIRECTION_BONES.keys():
+			var id := _skeleton.find_bone(bone_name)
+			if id >= 0:
+				_bone_ids[bone_name] = id
+				_idle_local[bone_name] = _skeleton.get_bone_pose_rotation(id)
 	positions = StatureRes.enrich_landmarks(positions.duplicate(true))
 	var anchored := _anchor_root(positions)
 	if not GeometryGuard.tracking_geometry_ok(
 		anchored, StatureRes.tracking_profile(anchored).get("mode") == "upper_body"
 	):
 		return false
-	return _rebuild_reference_pose(anchored)
+	if not _rebuild_reference_pose(anchored):
+		return false
+	_debug_pose_hold = true
+	return true
 
 
 func debug_apply_landmarks(
@@ -326,6 +332,7 @@ func debug_apply_landmarks(
 ) -> void:
 	if _skeleton == null or _neutral_landmarks.is_empty():
 		return
+	_debug_pose_hold = true
 	var enriched := StatureRes.enrich_landmarks(positions.duplicate(true))
 	var anchored := _anchor_root(enriched)
 	var char_basis: Basis = RigSpaceRes.character_basis(anchored)
@@ -334,6 +341,10 @@ func debug_apply_landmarks(
 	if force_full_body:
 		upper_only = false
 	_solve_tracking_pose(anchored, blend, upper_only, char_basis)
+	for bone_name in _bone_ids.keys():
+		var bone_id: int = _bone_ids[bone_name]
+		_skeleton.set_bone_pose_rotation(bone_id, _current_local[bone_name])
+		_skeleton.force_update_bone_child_transform(bone_id)
 
 
 func _landmark_positions(packet) -> Dictionary:
@@ -386,22 +397,61 @@ func _rebuild_reference_pose(positions: Dictionary) -> bool:
 	_neutral_landmarks = positions.duplicate(true)
 	_neutral_parent_dirs.clear()
 	var char_basis: Basis = RigSpaceRes.character_basis(positions)
-	_reference_local.clear()
 	for bone_name in _bone_ids.keys():
-		_reference_local[bone_name] = _idle_local[bone_name]
+		var bone_id: int = _bone_ids[bone_name]
+		_skeleton.set_bone_pose_rotation(bone_id, _idle_local[bone_name])
+		_skeleton.force_update_bone_child_transform(bone_id)
+	var upper_only: bool = (
+		StatureRes.tracking_profile(positions).get("mode") == "upper_body"
+	)
+	_align_reference_to_neutral_landmarks(positions, upper_only, char_basis)
+	return true
+
+
+## At calibrate: reference must match landmark neutral, not procedural rest (horizontal arms).
+func _align_reference_to_neutral_landmarks(
+	positions: Dictionary,
+	upper_only: bool,
+	char_basis: Basis,
+) -> void:
+	_reference_local.clear()
+	var max_angle: float = _max_twist_rad(upper_only)
+	for bone_name in RigSpaceRes.SOLVE_ORDER:
+		if not _bone_ids.has(bone_name):
+			continue
+		if upper_only and bone_name in LOWER_BODY_BONES:
+			_reference_local[bone_name] = _idle_local[bone_name]
+			_current_local[bone_name] = _idle_local[bone_name]
+			continue
 		var bone_id: int = _bone_ids[bone_name]
 		var seg := _segment_dir_global(bone_name, positions)
 		if seg.length_squared() < 0.0001:
 			continue
 		var parent_basis := RigSpaceRes.parent_global_basis(_skeleton, bone_id, char_basis)
-		_neutral_parent_dirs[bone_name] = RigSpaceRes.direction_in_parent_space(seg, parent_basis)
-	return true
+		var target_parent: Vector3 = RigSpaceRes.direction_in_parent_space(seg, parent_basis)
+		if target_parent.length_squared() < 0.0001:
+			continue
+		_neutral_parent_dirs[bone_name] = target_parent
+		var rest_axis: Vector3 = RigSpaceRes.rest_axis_parent_local(_skeleton, bone_id)
+		if rest_axis.length_squared() < 0.0001:
+			rest_axis = target_parent
+		var q_align := _clamped_from_to(rest_axis, target_parent, max_angle)
+		var q_ref: Quaternion = _idle_local[bone_name] * q_align
+		_reference_local[bone_name] = q_ref
+		_current_local[bone_name] = q_ref
+		_last_good_local[bone_name] = q_ref
+		_skeleton.set_bone_pose_rotation(bone_id, q_ref)
+		_skeleton.force_update_bone_child_transform(bone_id)
 
 
 func _clear_tracking_reference() -> void:
 	_neutral_landmarks.clear()
 	_neutral_parent_dirs.clear()
 	_reference_local.clear()
+
+
+func is_debug_pose_hold() -> bool:
+	return _debug_pose_hold
 
 
 func _pose_bus() -> Node:

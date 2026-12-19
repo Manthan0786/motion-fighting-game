@@ -1,6 +1,13 @@
 extends RefCounted
 class_name PoseJointWorld
-## Bone pivots for regression tests (manual FK — reliable headless without scene tree).
+## Bone pivot queries: manual FK (off-tree) and engine `get_bone_global_pose` (in-tree).
+
+
+static func flush_skeleton(sk: Skeleton3D) -> void:
+	if sk == null:
+		return
+	for i in range(sk.get_bone_count()):
+		sk.force_update_bone_child_transform(i)
 
 
 static func bone_global_transform(sk: Skeleton3D, bone_id: int) -> Transform3D:
@@ -55,3 +62,38 @@ static func segment_dir(sk: Skeleton3D, bone_name: String) -> Vector3:
 	if delta.length_squared() < 1e-8:
 		return Vector3.ZERO
 	return delta.normalized()
+
+
+static func engine_bone_origin_world(sk: Skeleton3D, bone_id: int) -> Vector3:
+	if sk == null or bone_id < 0:
+		return Vector3.ZERO
+	flush_skeleton(sk)
+	var gp: Transform3D = sk.get_bone_global_pose(bone_id)
+	return sk.global_transform * gp.origin
+
+
+static func engine_bone_tip_world(sk: Skeleton3D, bone_id: int) -> Vector3:
+	if sk == null or bone_id < 0:
+		return Vector3.ZERO
+	flush_skeleton(sk)
+	var gp: Transform3D = sk.get_bone_global_pose(bone_id)
+	var tip_local: Vector3 = gp.origin + gp.basis * sk.get_bone_rest(bone_id).origin
+	return sk.global_transform * tip_local
+
+
+static func engine_bone_origin(sk: Skeleton3D, bone_name: String) -> Vector3:
+	return engine_bone_origin_world(sk, sk.find_bone(bone_name))
+
+
+static func engine_bone_tip(sk: Skeleton3D, bone_name: String) -> Vector3:
+	return engine_bone_tip_world(sk, sk.find_bone(bone_name))
+
+
+static func engine_segment_dir(sk: Skeleton3D, bone_name: String) -> Vector3:
+	var id := sk.find_bone(bone_name)
+	if id < 0:
+		return Vector3.ZERO
+	var d: Vector3 = engine_bone_tip_world(sk, id) - engine_bone_origin_world(sk, id)
+	if d.length_squared() < 1e-8:
+		return Vector3.ZERO
+	return d.normalized()
