@@ -2,6 +2,10 @@ extends Node
 ## Session neutral pose offsets (per joint).
 
 const PosePacketRes = preload("res://scripts/pose/pose_packet.gd")
+const StatureRes = preload("res://scripts/pose/pose_stature.gd")
+const GeometryGuard = preload("res://scripts/pose/pose_geometry_guard.gd")
+
+var last_reject_message: String = ""
 
 var calibrated: bool = false
 ## True only after `capture_now` (button / training step), not auto-ingest.
@@ -17,7 +21,7 @@ func reset() -> void:
 	explicit_neutral_captured = false
 	neutral.clear()
 	_samples.clear()
-	PoseBus.set_mirror_tracking(false)
+	_set_mirror_tracking(false)
 
 func ingest_packet(packet) -> void:
 	if int(packet.tracking_state) == int(PosePacketRes.TrackingState.LOST):
@@ -55,12 +59,42 @@ func _finalize_neutral() -> void:
 	_samples.clear()
 
 
-func capture_now(packet) -> void:
+func capture_now(packet) -> bool:
+	var candidate := _positions_from_packet(packet)
+	var anchored := _anchor_root(candidate.duplicate(true))
+	if not GeometryGuard.calibration_acceptable(anchored):
+		var report: Dictionary = GeometryGuard.calibration_report(anchored)
+		last_reject_message = str(report.get("message", "Calibration rejected"))
+		return false
+	last_reject_message = ""
 	reset()
-	_samples.append(packet.joints.duplicate(true))
-	_finalize_neutral()
+	for jname in candidate.keys():
+		neutral[jname] = candidate[jname]
+	calibrated = true
 	explicit_neutral_captured = true
-	PoseBus.set_mirror_tracking(true)
+	_samples.clear()
+	_set_mirror_tracking(true)
+	return true
+
+
+func _positions_from_packet(packet) -> Dictionary:
+	var out: Dictionary = {}
+	for jname in packet.joints.keys():
+		var j = packet.joints[jname]
+		if not j.get("valid", false):
+			continue
+		out[jname] = _joint_to_position(j)
+	return StatureRes.enrich_landmarks(out)
+
+
+func _anchor_root(positions: Dictionary) -> Dictionary:
+	if not positions.has("root"):
+		return positions
+	var origin: Vector3 = positions["root"] as Vector3
+	var out: Dictionary = {}
+	for key in positions.keys():
+		out[key] = (positions[key] as Vector3) - origin
+	return out
 
 
 func tracking_enabled() -> bool:
@@ -81,3 +115,16 @@ func resolve_landmark(jname: String, raw: Vector3) -> Vector3:
 
 func _joint_to_position(j: Dictionary) -> Vector3:
 	return Vector3(float(j["x"]), float(j["y"]), -float(j["z"]))
+
+
+func set_mirror_tracking_flag(enabled: bool) -> void:
+	_set_mirror_tracking(enabled)
+
+
+func _set_mirror_tracking(enabled: bool) -> void:
+	var st: SceneTree = Engine.get_main_loop() as SceneTree
+	if st == null:
+		return
+	var bus: Node = st.root.get_node_or_null("PoseBus")
+	if bus != null and bus.has_method("set_mirror_tracking"):
+		bus.call("set_mirror_tracking", enabled)

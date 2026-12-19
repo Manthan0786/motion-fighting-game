@@ -69,11 +69,13 @@ func _initialize() -> void:
 	var e := Evaluator.new()
 	e.neutral_hold_s = 0.25
 	e.min_fresh_rate_hz = 4.0
+	e.bus_rate_override_hz = 12.0
 	if not _run_drill(e, _standing_base()):
 		quit(1)
 	e = Evaluator.new()
 	e.neutral_hold_s = 0.25
 	e.min_fresh_rate_hz = 4.0
+	e.bus_rate_override_hz = 12.0
 	if not _run_drill(e, _seated_base()):
 		push_error("seated drill failed")
 		quit(1)

@@ -1,7 +1,7 @@
 extends SceneTree
 
 const RigSpace = preload("res://scripts/pose/pose_rig_space.gd")
-const BoneMap = preload("res://scripts/pose/pose_bone_map.gd")
+const PoseBoneMapRes = preload("res://scripts/pose/pose_bone_map.gd")
 const Stature = preload("res://scripts/pose/pose_stature.gd")
 const Layout = preload("res://scripts/pose/pose_landmark_layout.gd")
 const PoseCalibrationRes = preload("res://scripts/pose/pose_calibration.gd")
@@ -37,8 +37,8 @@ func _test_torso_basis() -> bool:
 
 
 func _test_neck_head_pairs() -> bool:
-	var neck: Array = BoneMap.DIRECTION_BONES["neck"]
-	var head: Array = BoneMap.DIRECTION_BONES["head"]
+	var neck: Array = PoseBoneMapRes.DIRECTION_BONES["neck"]
+	var head: Array = PoseBoneMapRes.DIRECTION_BONES["head"]
 	if neck[1] != "center_shoulder" or head[0] != "center_shoulder":
 		push_error("neck/head split missing center_shoulder anchor")
 		return false
@@ -48,7 +48,7 @@ func _test_neck_head_pairs() -> bool:
 func _test_parent_local_arm() -> bool:
 	var p := _neutral_seated()
 	var b := RigSpace.character_basis(p)
-	var dir := (p["left_elbow"] - p["left_shoulder"]).normalized()
+	var dir: Vector3 = ((p["left_elbow"] as Vector3) - (p["left_shoulder"] as Vector3)).normalized()
 	var local := RigSpace.direction_in_parent_space(dir, b)
 	if local.length_squared() < 0.1:
 		push_error("arm dir collapsed in parent space")

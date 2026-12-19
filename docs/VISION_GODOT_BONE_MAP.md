@@ -21,7 +21,7 @@
 | `human_left_ankle_3D` | `left_ankle` |
 | `human_right_ankle_3D` | `right_ankle` |
 
-Ingress: `Vector3(x, y, -z)` then subtract per-joint neutral only after **explicit** calibrate (`PoseCalibration.capture_now` via rig-debug **C** or training neutral step). Until then the avatar stays on mirror idle while UDP runs.
+Ingress: `Vector3(x, y, -z)` from **raw UDP meters** (tracker normalization OFF by default). Subtract per-joint neutral only after **explicit** calibrate (`PoseCalibration.capture_now` via rig-debug **C** or training neutral step). Do not guess normalized vs raw from magnitudes. Collapsed shoulders/segments are rejected on **C** and do not overwrite an existing session reference. Until calibrate, the avatar stays on mirror idle while UDP runs.
 
 ## Rig root basis (`PoseRigSpace.character_basis`)
 

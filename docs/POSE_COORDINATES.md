@@ -9,13 +9,13 @@
 
 Vision exposes 17 landmarks (`human_*_3D` keys). Root-relative 3D uses `VNHumanBodyRecognizedPoint3D.position` (meters). Overlay uses `pointInImage(_:)`.
 
-`CalibrationSession` (Swift) averages neutral poses for session scale; optional normalization on UDP when enabled.
+`CalibrationSession` (Swift) averages neutral poses for session UI/diagnostics; **UDP v1** still sends **raw root-relative meters** unless the user turns on *Apply calibration normalization to UDP* (off by default).
 
 Tracker tracking quality maps to wire `ok` / `degraded` / `lost`.
 
 ## Game ↔ rig
 
-Tracker sends **calibration-relative meters** in JSON (`x`, `y`, `z`).
+Wire values are **root-relative meters** from Vision (`x`, `y`, `z`). Godot applies **neutral only after explicit Calibrate (C)** — not from a protocol flag.
 
 | Tracker | Godot rig space |
 |---------|-----------------|

@@ -29,11 +29,17 @@ Each datagram contains one JSON object.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `x`, `y`, `z` | number | yes | Calibration-relative meters (3D); 2D fallback uses image-normalized x/y and z=0 |
+| `x`, `y`, `z` | number | yes | **Root-relative meters** from Vision 3D (tracker default). v1 has **no** `normalization` flag — Godot does not assume Swift applied session neutral. |
 | `valid` | bool | yes | Whether this joint was observed |
 | `confidence` | number | no | Only if the Vision API exposes a value; never invented |
 
 Wire joint names use Godot `PoseBoneMap` landmarks (`left_shoulder`, etc.). The Swift tracker maps Vision keys (`human_left_shoulder_3D`) before send. See [TRACKER_GODOT_UDP.md](TRACKER_GODOT_UDP.md).
+
+## Normalization / calibration (compatibility)
+
+- **UDP v1** does not carry a normalization or calibration-applied field.
+- **Swift (default):** sends **raw** root-relative landmark meters each launch. The UI toggle *Apply calibration normalization to UDP* is optional and off by default; when off, Godot must treat packets as raw tracker space.
+- **Godot:** session neutral and bone reference are captured only via explicit **Calibrate (C)** / training neutral step (`PoseCalibration.capture_now`). Do not infer normalized vs raw from joint magnitudes.
 
 ## Validation (game side)
 

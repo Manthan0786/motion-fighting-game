@@ -76,3 +76,24 @@ static func parent_global_basis(skeleton: Skeleton3D, bone_id: int, root_basis: 
 	if parent_id < 0:
 		return root_basis
 	return skeleton.get_bone_global_pose(parent_id).basis
+
+
+## Parent-local bone rest offset direction (rest.origin = parent→child pivot).
+static func rest_axis_parent_local(skeleton: Skeleton3D, bone_id: int) -> Vector3:
+	var off: Vector3 = skeleton.get_bone_rest(bone_id).origin
+	if off.length_squared() < 0.0001:
+		return Vector3.ZERO
+	return off.normalized()
+
+
+static func segment_direction(positions: Dictionary, from_j: String, to_j: String) -> Vector3:
+	if not positions.has(from_j) or not positions.has(to_j):
+		return Vector3.ZERO
+	var delta: Vector3 = (positions[to_j] as Vector3) - (positions[from_j] as Vector3)
+	if delta.length_squared() < 0.0001:
+		return Vector3.ZERO
+	return delta.normalized()
+
+
+static func basis_quality(b: Basis) -> float:
+	return absf(b.determinant())

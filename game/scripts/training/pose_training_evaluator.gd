@@ -20,6 +20,8 @@ var arms_clearance: float = 0.12
 var step_left_min_dx: float = -0.14
 var window_s: float = 0.2
 var min_fresh_rate_hz: float = 8.0
+## When >= 0, used instead of live PoseBus (headless tests).
+var bus_rate_override_hz: float = -1.0
 
 var _classifier := ClassifierRes.new()
 var _history := MotionHistoryRes.new()
@@ -81,7 +83,7 @@ func step_satisfied(
 
 
 func _tracker_ready(positions: Dictionary, profile: Dictionary) -> bool:
-	var bus_rate: float = PoseBus.receive_rate_hz()
+	var bus_rate: float = _effective_bus_rate()
 	if bus_rate < min_fresh_rate_hz and recent_rate_hz() < min_fresh_rate_hz:
 		last_quality_message = (
 			"No pose rate (F3 Rate=0) — start MotionTracker UDP → 127.0.0.1:47777, then retry"
@@ -173,3 +175,15 @@ func _ref_y(positions: Dictionary, keys: Array, fallback: float) -> float:
 		if positions.has(k):
 			return positions[k].y
 	return fallback
+
+
+func _effective_bus_rate() -> float:
+	if bus_rate_override_hz >= 0.0:
+		return bus_rate_override_hz
+	var st: SceneTree = Engine.get_main_loop() as SceneTree
+	if st == null:
+		return 0.0
+	var bus: Node = st.root.get_node_or_null("PoseBus")
+	if bus != null and bus.has_method("receive_rate_hz"):
+		return float(bus.call("receive_rate_hz"))
+	return 0.0

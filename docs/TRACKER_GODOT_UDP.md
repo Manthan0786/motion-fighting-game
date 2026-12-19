@@ -12,6 +12,12 @@
 
 Swift **motion-tracker** maps Vision keys to rig landmarks (`left_shoulder`, `center_shoulder`, `spine`, etc.). `human_center_shoulder_3D` and `human_spine_3D` are **separate** wire keys (do not collapse to one `spine` entry).
 
+### Normalization (leave tracker default)
+
+- Keep **Apply calibration normalization to UDP** **OFF** (default on fresh launch).
+- Packets stay raw root-relative meters; Godot subtracts neutral only after **C** / training calibrate.
+- Godot rejects collapsed geometry on calibrate and skips corrupting drive frames (`PoseGeometryGuard`).
+
 ### Seated / partial body
 
 - **UDP is never blocked** by UI warnings; pose packets still send at the normal Vision rate (subject to in-flight frame dropping only).
