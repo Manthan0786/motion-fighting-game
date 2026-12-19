@@ -15,3 +15,4 @@
 | 2026-12-17 | Velocity-window pose classifier for combat | docs/ACTION_THRESHOLDS.md |
 | 2026-12-17 | LatencyTracker median/p95 on capture→receive | docs/LATENCY_TESTING.md; F3 overlay. |
 | 2026-12-19 | UDP v1 raw meters; Godot **C** only; Swift normalization OFF default | No wire normalization flag; `PoseGeometryGuard` rejects collapsed poses. |
+| 2026-12-19 | Limb solve + `PoseJointWorld` FK tests | Seated/standing movement suite; combat bridge autowires calibration. |

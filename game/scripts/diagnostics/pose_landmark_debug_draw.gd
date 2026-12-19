@@ -37,8 +37,17 @@ func _ready() -> void:
 	_hint.modulate = Color(1.0, 0.92, 0.35)
 	_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_root.add_child(_hint)
-	if not PoseBus.pose_received.is_connected(_on_pose):
-		PoseBus.pose_received.connect(_on_pose)
+	var bus := _pose_bus()
+	if bus != null and bus.has_signal("pose_received"):
+		if not bus.pose_received.is_connected(_on_pose):
+			bus.pose_received.connect(_on_pose)
+
+
+func _pose_bus() -> Node:
+	var st := Engine.get_main_loop()
+	if st == null:
+		return null
+	return st.root.get_node_or_null("PoseBus")
 
 
 func _on_pose(packet) -> void:

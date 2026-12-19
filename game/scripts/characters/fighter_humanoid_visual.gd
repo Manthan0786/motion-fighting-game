@@ -45,11 +45,13 @@ func _process(delta: float) -> void:
 	var target := 1.0
 	if enable_pose_rig:
 		var now_ns: int = Time.get_ticks_usec() * 1000
-		var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
+		var bus := _pose_bus()
+		var timeout_ms: int = _tracker_timeout_ms()
+		var alive: bool = bus != null and bool(bus.call("tracker_alive", now_ns, timeout_ms))
 		var gap_ms := 9999.0
-		if PoseBus.last_receive_time_ns > 0:
-			gap_ms = (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
-		var rate_hz: float = PoseBus.receive_rate_hz()
+		if bus != null and int(bus.get("last_receive_time_ns")) > 0:
+			gap_ms = (now_ns - int(bus.last_receive_time_ns)) / 1_000_000.0
+		var rate_hz: float = float(bus.call("receive_rate_hz")) if bus != null else 0.0
 		var stream_ok: bool = rate_hz >= STREAM_MIN_HZ and gap_ms <= STREAM_FRESH_MS
 		var tracking_live: bool = _calibration != null and _calibration.tracking_enabled()
 		target = 1.0 if alive and stream_ok and tracking_live else 0.0
@@ -130,6 +132,36 @@ func _build_pose_skeleton() -> void:
 	_add_bone(_pose_sk, "left_lower_leg", lul, Vector3(0, -0.4, 0))
 	var rul := _add_bone(_pose_sk, "right_upper_leg", hips, Vector3(0.1, -0.42, 0))
 	_add_bone(_pose_sk, "right_lower_leg", rul, Vector3(0, -0.4, 0))
+	_pose_sk.reset_bone_poses()
+
+
+func get_calibration() -> PoseCalibrationRes:
+	return _calibration
+
+
+func get_display_skeleton() -> Skeleton3D:
+	return _mesh_sk
+
+
+func get_pose_rig_driver():
+	return get_node_or_null("PoseRigDriver")
+
+
+func _pose_bus() -> Node:
+	var st := Engine.get_main_loop()
+	if st == null:
+		return null
+	return st.root.get_node_or_null("PoseBus")
+
+
+func _tracker_timeout_ms() -> int:
+	var st := Engine.get_main_loop()
+	if st == null:
+		return 2500
+	var cfg: Node = st.root.get_node_or_null("GameConfig")
+	if cfg != null:
+		return int(cfg.get("tracker_timeout_ms"))
+	return 2500
 
 
 func _load_display_model() -> void:

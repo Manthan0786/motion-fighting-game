@@ -59,20 +59,29 @@ func _bind_skeleton() -> void:
 			_idle_local[bone_name] = _skeleton.get_bone_pose_rotation(id)
 			_current_local[bone_name] = _idle_local[bone_name]
 			_last_good_local[bone_name] = _idle_local[bone_name]
-	if not PoseBus.pose_received.is_connected(_on_pose):
-		PoseBus.pose_received.connect(_on_pose)
+	var bus := _pose_bus()
+	if bus != null and bus.has_signal("pose_received"):
+		if not bus.pose_received.is_connected(_on_pose):
+			bus.pose_received.connect(_on_pose)
 
 
 func _process(delta: float) -> void:
 	if _skeleton == null:
 		return
+	var bus := _pose_bus()
 	var now_ns: int = Time.get_ticks_usec() * 1000
-	var alive := PoseBus.tracker_alive(now_ns, GameConfig.tracker_timeout_ms)
-	var fresh := _packet_is_fresh(now_ns)
-	var stream_ok := PoseBus.receive_rate_hz() >= 3.0
+	var alive: bool = (
+		bus != null and bool(bus.call("tracker_alive", now_ns, _tracker_timeout_ms()))
+	)
+	var fresh: bool = _packet_is_fresh(now_ns, bus)
+	var stream_ok: bool = (
+		bus != null
+		and int(bus.get("last_receive_time_ns")) > 0
+		and float(bus.call("receive_rate_hz")) >= 3.0
+	)
 	var target := 1.0 if alive and fresh and stream_ok and _tracking_allowed() else 0.0
-	if PoseBus.last_packet != null:
-		var ts = PoseBus.last_packet.tracking_state
+	if bus != null and bus.get("last_packet") != null:
+		var ts = bus.last_packet.tracking_state
 		if int(ts) == int(PosePacketRes.TrackingState.LOST):
 			target = 0.0
 	if target <= 0.0:
@@ -83,10 +92,12 @@ func _process(delta: float) -> void:
 		_apply_display_blend(delta)
 
 
-func _packet_is_fresh(now_ns: int) -> bool:
-	if PoseBus.last_receive_time_ns <= 0:
+func _packet_is_fresh(now_ns: int, bus: Node = null) -> bool:
+	if bus == null:
+		bus = _pose_bus()
+	if bus == null or int(bus.get("last_receive_time_ns")) <= 0:
 		return false
-	var gap_ms := (now_ns - PoseBus.last_receive_time_ns) / 1_000_000.0
+	var gap_ms := (now_ns - int(bus.last_receive_time_ns)) / 1_000_000.0
 	return gap_ms <= fresh_packet_ms
 
 
@@ -96,7 +107,9 @@ func _on_pose(packet) -> void:
 	if _skeleton == null:
 		return
 	var t_s := Time.get_ticks_msec() / 1000.0
-	if not _tracking_allowed() or PoseBus.receive_rate_hz() < 3.0:
+	var bus := _pose_bus()
+	var rate_hz: float = bus.call("receive_rate_hz") if bus != null else 0.0
+	if not _tracking_allowed() or rate_hz < 3.0:
 		_clear_tracking_reference()
 		_snap_to_mirror_idle()
 		return
@@ -178,12 +191,15 @@ func _solve_tracking_pose(
 		if bone_name == "head" or bone_name == "neck":
 			bone_t *= HEAD_TRACK_BLEND if basis_q < 0.35 else minf(HEAD_TRACK_BLEND * 2.0, 1.0)
 		var q_track: Quaternion = q_ref * q_delta
-		var q_aim: Quaternion = _clamped_from_to(rest_axis, target_parent, max_angle)
-		var q_from_rest: Quaternion = q_ref * q_aim
-		var q_blended: Quaternion = q_track.slerp(q_from_rest, 0.35)
-		var q_target: Quaternion = q_ref.slerp(q_blended, bone_t * 0.85)
-		_current_local[bone_name] = _current_local[bone_name].slerp(q_target, 0.48)
+		var q_target: Quaternion = q_ref.slerp(q_track, bone_t)
+		if t >= 0.98:
+			_current_local[bone_name] = q_target
+		else:
+			_current_local[bone_name] = _current_local[bone_name].slerp(
+				q_target, clampf(t * 0.65, 0.35, 1.0)
+			)
 		_skeleton.set_bone_pose_rotation(bone_id, _current_local[bone_name])
+		_skeleton.force_update_bone_child_transform(bone_id)
 		if not (upper_only and bone_name in LOWER_BODY_BONES):
 			_last_good_local[bone_name] = _current_local[bone_name]
 	if upper_only:
@@ -261,15 +277,16 @@ func snap_mirror_idle() -> void:
 
 
 func calibrate_from_last() -> bool:
-	if _calibration == null or PoseBus.last_packet == null:
+	var bus := _pose_bus()
+	if _calibration == null or bus == null or bus.get("last_packet") == null:
 		return false
 	var backup_tracking: bool = _calibration.tracking_enabled()
 	var backup_neutral: Dictionary = _calibration.neutral.duplicate(true)
 	var backup_landmarks: Dictionary = _neutral_landmarks.duplicate(true)
 	var backup_dirs: Dictionary = _neutral_parent_dirs.duplicate(true)
-	if not _calibration.capture_now(PoseBus.last_packet):
+	if not _calibration.capture_now(bus.last_packet):
 		return false
-	var positions := StatureRes.enrich_landmarks(_landmark_positions(PoseBus.last_packet))
+	var positions := StatureRes.enrich_landmarks(_landmark_positions(bus.last_packet))
 	positions = _anchor_root(positions)
 	if not _rebuild_reference_pose(positions):
 		if backup_tracking:
@@ -287,6 +304,36 @@ func calibrate_from_last() -> bool:
 		_last_good_local[bone_name] = _idle_local[bone_name]
 	_snap_to_mirror_idle()
 	return true
+
+
+## Test / debug: capture neutral reference from enriched world landmarks (meters, unanchored).
+func debug_calibrate_landmarks(positions: Dictionary) -> bool:
+	if _skeleton == null:
+		return false
+	positions = StatureRes.enrich_landmarks(positions.duplicate(true))
+	var anchored := _anchor_root(positions)
+	if not GeometryGuard.tracking_geometry_ok(
+		anchored, StatureRes.tracking_profile(anchored).get("mode") == "upper_body"
+	):
+		return false
+	return _rebuild_reference_pose(anchored)
+
+
+func debug_apply_landmarks(
+	positions: Dictionary,
+	blend: float = 1.0,
+	force_full_body: bool = false,
+) -> void:
+	if _skeleton == null or _neutral_landmarks.is_empty():
+		return
+	var enriched := StatureRes.enrich_landmarks(positions.duplicate(true))
+	var anchored := _anchor_root(enriched)
+	var char_basis: Basis = RigSpaceRes.character_basis(anchored)
+	var profile := StatureRes.tracking_profile(anchored)
+	var upper_only: bool = profile.get("mode") == "upper_body"
+	if force_full_body:
+		upper_only = false
+	_solve_tracking_pose(anchored, blend, upper_only, char_basis)
 
 
 func _landmark_positions(packet) -> Dictionary:
@@ -355,6 +402,23 @@ func _clear_tracking_reference() -> void:
 	_neutral_landmarks.clear()
 	_neutral_parent_dirs.clear()
 	_reference_local.clear()
+
+
+func _pose_bus() -> Node:
+	var st := Engine.get_main_loop()
+	if st == null:
+		return null
+	return st.root.get_node_or_null("PoseBus")
+
+
+func _tracker_timeout_ms() -> int:
+	var st := Engine.get_main_loop()
+	if st == null:
+		return 2500
+	var cfg: Node = st.root.get_node_or_null("GameConfig")
+	if cfg != null:
+		return int(cfg.get("tracker_timeout_ms"))
+	return 2500
 
 
 func _clamped_from_to(rest: Vector3, target: Vector3, max_angle: float) -> Quaternion:
