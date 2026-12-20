@@ -444,6 +444,8 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 			if la.sh.y < sh0 - 0.12:
 				checks.append("FAIL standing torso collapsed (shY=%.3f baseline=%.3f)" % [la.sh.y, sh0])
 		"crouch":
+			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
+			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
 			var flex_l := _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var flex_r := _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN)
 			var pose_k: float = _knee_flex_pose(psk, "left_upper_leg", "left_lower_leg")
@@ -455,18 +457,26 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 				checks.append(
 					"FAIL crouch knee flex asymmetric (L=%.2f R=%.2f deg)" % [flex_l, flex_r]
 				)
-			if absf(flex_l - pose_k) > 15.0 or absf(flex_r - pose_k) > 15.0:
+			if flex_l < pose_k - 4.0 or flex_r < pose_k - 4.0:
+				checks.append(
+					"FAIL crouch knee bent past pose (pose=%.2f L=%.2f R=%.2f)"
+					% [pose_k, flex_l, flex_r]
+				)
+			if absf(flex_l - pose_k) > 6.0 or absf(flex_r - pose_k) > 6.0:
 				checks.append(
 					"FAIL mesh knee flex far from pose (pose=%.2f L=%.2f R=%.2f)"
 					% [pose_k, flex_l, flex_r]
+				)
+			if absf(ll.knee.x - ll.hip.x) > 0.06 or absf(rl.knee.x - rl.hip.x) > 0.06:
+				checks.append(
+					"FAIL crouch knee X slid from hip (L_knee.x=%.3f L_hip.x=%.3f R_knee.x=%.3f R_hip.x=%.3f)"
+					% [ll.knee.x, ll.hip.x, rl.knee.x, rl.hip.x]
 				)
 			var sh0: float = float(baseline_mesh.get("shoulder_y", la.sh.y))
 			if la.sh.y > sh0 - 0.12:
 				checks.append(
 					"FAIL crouch too shallow (shY=%.3f baseline=%.3f)" % [la.sh.y, sh0]
 				)
-			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
-			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
 			var bl: Dictionary = baseline_legs.get("L", {})
 			var br: Dictionary = baseline_legs.get("R", {})
 			var la0: float = float(baseline_mesh.get("L_ankle_y", ll.ankle.y))
