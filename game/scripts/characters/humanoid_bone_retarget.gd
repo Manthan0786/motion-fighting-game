@@ -169,6 +169,17 @@ static func _two_bone_knee(
 	return hip_w + ex * (thigh_len * cos_a) + bend * (thigh_len * sin_a)
 
 
+static func _mesh_both_legs_bent(pose_sk: Skeleton3D) -> bool:
+	for side in ["left", "right"]:
+		var thigh := JointWorldRes.engine_segment_dir(pose_sk, "%s_upper_leg" % side)
+		var shin := JointWorldRes.engine_segment_dir(pose_sk, "%s_lower_leg" % side)
+		if thigh.length_squared() < 1e-6 or shin.length_squared() < 1e-6:
+			return false
+		if thigh.angle_to(shin) <= deg_to_rad(8.0):
+			return false
+	return true
+
+
 static func _mesh_should_drive_pelvis(pose_sk: Skeleton3D) -> bool:
 	var thigh := JointWorldRes.engine_segment_dir(pose_sk, "left_upper_leg")
 	var shin := JointWorldRes.engine_segment_dir(pose_sk, "left_lower_leg")
