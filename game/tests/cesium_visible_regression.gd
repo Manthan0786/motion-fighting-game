@@ -243,8 +243,8 @@ func _check_raise(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, _side: String) -> St
 		return "mesh missing %s" % MESH_UA
 	var me := JointWorld.engine_bone_tip_world(mesh_sk, mid)
 	var ms := JointWorld.engine_bone_origin_world(mesh_sk, mid)
-	if me.y <= ms.y + 0.005:
-		_log.append("MESH_WARN mesh raise weak (el=%.3f sh=%.3f)" % [me.y, ms.y])
+	if me.y <= ms.y + 0.02:
+		return "mesh raise: elbow must be above shoulder (el=%.3f sh=%.3f)" % [me.y, ms.y]
 	return ""
 
 
@@ -257,8 +257,8 @@ func _check_raise_right(pose_sk: Skeleton3D, mesh_sk: Skeleton3D) -> String:
 	if mid >= 0:
 		var me := JointWorld.engine_bone_tip_world(mesh_sk, mid)
 		var ms := JointWorld.engine_bone_origin_world(mesh_sk, mid)
-		if me.y <= ms.y + 0.005:
-			_log.append("MESH_WARN right mesh raise weak (el=%.3f sh=%.3f)" % [me.y, ms.y])
+		if me.y <= ms.y + 0.02:
+			return "right mesh raise: elbow above shoulder (el=%.3f sh=%.3f)" % [me.y, ms.y]
 	return ""
 
 

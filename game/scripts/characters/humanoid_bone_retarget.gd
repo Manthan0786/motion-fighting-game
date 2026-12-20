@@ -2,10 +2,13 @@ extends RefCounted
 class_name HumanoidBoneRetarget
 ## Maps PoseBoneMap logical bone names → CesiumMan skeleton joints.
 
+const RigSpaceRes = preload("res://scripts/pose/pose_rig_space.gd")
+const JointWorldRes = preload("res://scripts/pose/pose_joint_world.gd")
+
 const MODEL_TO_POSE: Dictionary = {
 	"torso_joint_3": "spine",
 	"Skeleton_neck_joint_1": "neck",
-	"Skeleton_neck_joint_2": "neck",
+	"Skeleton_neck_joint_2": "head",
 	"Skeleton_arm_joint_L__4_": "left_upper_arm",
 	"Skeleton_arm_joint_L__3_": "left_forearm",
 	"Skeleton_arm_joint_R": "right_upper_arm",
@@ -58,37 +61,122 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 	if pose_sk == null or mesh_sk == null:
 		return
 	var blend := clampf(display_blend, 0.0, 1.0)
-	for pose_name in PoseBoneMap.DIRECTION_BONES.keys():
-		var mesh_name := display_bone_for_pose(pose_name)
-		if mesh_name.is_empty():
-			continue
+	JointWorldRes.flush_skeleton(pose_sk)
+	for mesh_name in MODEL_TO_POSE.keys():
+		var pose_name: String = MODEL_TO_POSE[mesh_name]
 		var pid := pose_sk.find_bone(pose_name)
 		var mid := mesh_sk.find_bone(mesh_name)
 		if pid < 0 or mid < 0:
 			continue
 		var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
-		var tracked_q := pose_sk.get_bone_pose_rotation(pid)
 		var idle_e: Vector3 = MESH_IDLE_OFFSET.get(mesh_name, Vector3.ZERO)
 		var idle_q := rest_q * Quaternion.from_euler(idle_e)
-		var posed: Quaternion = idle_q.slerp(tracked_q, blend)
+		var q_pose := pose_sk.get_bone_pose_rotation(pid)
+		var q_mapped: Quaternion
+		if pose_name == "head":
+			q_mapped = _mesh_head_rotation_from_pose(pose_sk, pid, mesh_sk, mid)
+		else:
+			q_mapped = _mesh_rotation_from_pose_bone(
+				pose_sk, pid, pose_name, mesh_sk, mid, q_pose
+			)
+		var q_track := q_mapped
+		var posed: Quaternion = idle_q.slerp(q_track, blend)
 		if blend >= 0.99:
 			mesh_sk.set_bone_pose_rotation(mid, posed)
 		else:
 			var max_twist := (
-				DISPLAY_ARM_TWIST_DEG if pose_name.contains("arm") or pose_name.contains("forearm")
+				DISPLAY_ARM_TWIST_DEG
+				if pose_name.contains("arm") or pose_name.contains("forearm")
 				else DISPLAY_MAX_TWIST_DEG
 			)
 			mesh_sk.set_bone_pose_rotation(mid, _clamp_twist_from_idle(idle_q, posed, max_twist))
-	var head_id := pose_sk.find_bone("head")
-	var neck_mesh := mesh_sk.find_bone("Skeleton_neck_joint_2")
-	if head_id >= 0 and neck_mesh >= 0:
-		var head_q := pose_sk.get_bone_pose_rotation(head_id)
-		var neck_q := pose_sk.get_bone_pose_rotation(pose_sk.find_bone("neck"))
-		var merged := neck_q.slerp(head_q, 0.35)
-		var rest_n := mesh_sk.get_bone_rest(neck_mesh).basis.get_rotation_quaternion()
-		var idle_n := rest_n * Quaternion.from_euler(MESH_IDLE_OFFSET.get("Skeleton_neck_joint_2", Vector3.ZERO))
-		var posed_n: Quaternion = idle_n.slerp(merged, blend)
-		mesh_sk.set_bone_pose_rotation(neck_mesh, _clamp_twist_from_idle(idle_n, posed_n, DISPLAY_MAX_TWIST_DEG))
+	for mid in range(mesh_sk.get_bone_count()):
+		mesh_sk.force_update_bone_child_transform(mid)
+
+
+## Aim mesh bind rest axis at posed segment direction; carry twist from pose about rest axis.
+static func _mesh_rotation_from_pose_bone(
+	pose_sk: Skeleton3D,
+	pose_id: int,
+	pose_name: String,
+	mesh_sk: Skeleton3D,
+	mesh_id: int,
+	q_pose: Quaternion,
+) -> Quaternion:
+	var dir_world := JointWorldRes.engine_segment_dir(pose_sk, pose_name)
+	var mesh_axis := RigSpaceRes.rest_axis_parent_local(mesh_sk, mesh_id)
+	var pose_axis := RigSpaceRes.rest_axis_parent_local(pose_sk, pose_id)
+	if dir_world.length_squared() < 0.0001 or mesh_axis.length_squared() < 0.0001:
+		return Quaternion.IDENTITY
+	var parent_basis := _mesh_parent_global_basis(mesh_sk, mesh_id)
+	var target_local := RigSpaceRes.direction_in_parent_space(dir_world, parent_basis)
+	if target_local.length_squared() < 0.0001:
+		return Quaternion.IDENTITY
+	var q_swing := _quat_from_to(mesh_axis, target_local)
+	var swing_dir := q_swing * mesh_axis
+	if swing_dir.dot(target_local) < 0.0:
+		q_swing = _quat_from_to(mesh_axis, -target_local)
+	if pose_axis.length_squared() < 0.0001:
+		return q_swing
+	var q_bind := _quat_from_to(pose_axis, mesh_axis)
+	var q_twist := _extract_twist(q_pose, pose_axis)
+	return q_swing * q_bind * q_twist * q_bind.inverse()
+
+
+static func _mesh_head_rotation_from_pose(
+	pose_sk: Skeleton3D,
+	pose_id: int,
+	mesh_sk: Skeleton3D,
+	mesh_id: int,
+) -> Quaternion:
+	JointWorldRes.flush_skeleton(pose_sk)
+	JointWorldRes.flush_skeleton(mesh_sk)
+	var pose_gp: Transform3D = pose_sk.get_bone_global_pose(pose_id)
+	var pose_world: Transform3D = pose_sk.global_transform * pose_gp if pose_sk.is_inside_tree() else pose_gp
+	var parent_basis := _mesh_parent_global_basis(mesh_sk, mesh_id)
+	var rest_basis: Basis = mesh_sk.get_bone_rest(mesh_id).basis
+	if parent_basis.determinant() == 0.0:
+		return Quaternion.IDENTITY
+	var oriented: Basis = parent_basis.inverse() * pose_world.basis
+	return (oriented * rest_basis.inverse()).get_rotation_quaternion().normalized()
+
+
+static func _mesh_parent_global_basis(mesh_sk: Skeleton3D, bone_id: int) -> Basis:
+	JointWorldRes.flush_skeleton(mesh_sk)
+	var parent_id: int = mesh_sk.get_bone_parent(bone_id)
+	if parent_id < 0:
+		return mesh_sk.global_transform.basis if mesh_sk.is_inside_tree() else Basis.IDENTITY
+	var gp: Transform3D = mesh_sk.get_bone_global_pose(parent_id)
+	var xf: Transform3D = mesh_sk.global_transform * gp if mesh_sk.is_inside_tree() else gp
+	return xf.basis
+
+
+static func _extract_twist(q: Quaternion, axis: Vector3) -> Quaternion:
+	var n := axis.normalized()
+	var v := Vector3(q.x, q.y, q.z)
+	var proj: float = v.dot(n)
+	var twist := Quaternion(n * proj, q.w)
+	if twist.length_squared() < 0.0001:
+		return Quaternion.IDENTITY
+	return twist.normalized()
+
+
+static func _quat_from_to(from_dir: Vector3, to_dir: Vector3) -> Quaternion:
+	var from_n := from_dir.normalized()
+	var to_n := to_dir.normalized()
+	var angle: float = from_n.angle_to(to_n)
+	if angle < 0.0001:
+		return Quaternion.IDENTITY
+	var axis: Vector3 = from_n.cross(to_n)
+	if axis.length_squared() < 0.0001:
+		if from_n.dot(to_n) < 0.0:
+			var pole: Vector3 = Vector3.RIGHT if absf(from_n.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+			axis = from_n.cross(pole)
+			if axis.length_squared() < 0.0001:
+				return Quaternion.IDENTITY
+			return Quaternion(axis.normalized(), PI)
+		return Quaternion.IDENTITY
+	return Quaternion(axis.normalized(), angle)
 
 
 static func _clamp_twist_from_idle(

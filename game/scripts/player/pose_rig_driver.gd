@@ -40,7 +40,7 @@ var _reference_local: Dictionary = {}
 var _history := MotionHistoryRes.new()
 var _debug_pose_hold: bool = false
 
-const HEAD_TRACK_BLEND: float = 0.22
+const HEAD_TRACK_BLEND: float = 1.0
 
 
 func _ready() -> void:
@@ -183,7 +183,7 @@ func _solve_tracking_pose(
 		var q_aim := _clamped_from_to(rest_axis, target_parent, max_angle)
 		var bone_t: float = t
 		if bone_name == "head" or bone_name == "neck":
-			bone_t *= HEAD_TRACK_BLEND if basis_q < 0.35 else minf(HEAD_TRACK_BLEND * 2.0, 1.0)
+			bone_t *= HEAD_TRACK_BLEND
 		var q_track: Quaternion = _idle_local[bone_name] * q_aim
 		var q_target: Quaternion = q_ref.slerp(q_track, bone_t)
 		if t >= 0.98:
