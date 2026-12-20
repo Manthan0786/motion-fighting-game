@@ -39,6 +39,12 @@ const MESH_IDLE_OFFSET: Dictionary = {
 	"leg_joint_R_2": Vector3(deg_to_rad(-8), 0, 0),
 }
 
+## Correct asymmetric Cesium shin rest (parent-local, after segment swing).
+const MESH_R_LEG_BIND_LEVEL: Dictionary = {
+	"leg_joint_R_1": Vector3(0, 0, deg_to_rad(-24)),
+	"leg_joint_R_2": Vector3(deg_to_rad(6), 0, deg_to_rad(8)),
+}
+
 
 static func apply_mesh_idle(mesh_sk: Skeleton3D) -> void:
 	if mesh_sk == null:
@@ -82,6 +88,12 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 			pose_sk, pid, pose_name, mesh_sk, mid, q_pose
 		)
 		var q_track := q_mapped
+		if (
+			MESH_R_LEG_BIND_LEVEL.has(mesh_name)
+			and _mesh_straight_legs_pose(pose_sk)
+			and not _leg_side_uses_ik(pose_name, ik_sides)
+		):
+			q_track = q_track * Quaternion.from_euler(MESH_R_LEG_BIND_LEVEL[mesh_name])
 		var posed: Quaternion = idle_q.slerp(q_track, blend)
 		if blend >= 0.99:
 			mesh_sk.set_bone_pose_rotation(mid, posed)
@@ -151,14 +163,26 @@ static func _apply_mesh_torso_crouch_pitch(pose_sk: Skeleton3D, mesh_sk: Skeleto
 	var cur := mesh_sk.get_bone_pose_rotation(mid)
 	mesh_sk.set_bone_pose_rotation(mid, Quaternion(axis, pitch * blend) * cur)
 	mesh_sk.force_update_bone_child_transform(mid)
-	const PELVIS_MESH := "Skeleton_torso_joint_1"
-	var pm := mesh_sk.find_bone(PELVIS_MESH)
-	if pm >= 0:
-		var p_basis := _mesh_parent_global_basis(mesh_sk, pm)
-		var p_axis: Vector3 = p_basis.z.normalized()
-		var p_cur := mesh_sk.get_bone_pose_rotation(pm)
-		mesh_sk.set_bone_pose_rotation(pm, Quaternion(p_axis, pitch * 0.65 * blend) * p_cur)
-		mesh_sk.force_update_bone_child_transform(pm)
+	const SPINE2 := "Skeleton_torso_joint_2"
+	var s2 := mesh_sk.find_bone(SPINE2)
+	if s2 >= 0:
+		var s_basis := _mesh_parent_global_basis(mesh_sk, s2)
+		var s_axis: Vector3 = s_basis.z.normalized()
+		if s_axis.length_squared() < 1e-6:
+			s_axis = s_basis.x.normalized()
+		var s_cur := mesh_sk.get_bone_pose_rotation(s2)
+		mesh_sk.set_bone_pose_rotation(s2, Quaternion(s_axis, pitch * 0.45 * blend) * s_cur)
+		mesh_sk.force_update_bone_child_transform(s2)
+
+
+static func _mesh_straight_legs_pose(pose_sk: Skeleton3D) -> bool:
+	if _mesh_both_legs_bent(pose_sk):
+		return false
+	if _leg_lifted(pose_sk, "left_upper_leg", "left_lower_leg") or _leg_lifted(
+		pose_sk, "right_upper_leg", "right_lower_leg"
+	):
+		return false
+	return true
 
 
 static func _update_planted_ankle_cache(pose_sk: Skeleton3D, mesh_sk: Skeleton3D) -> void:
@@ -189,11 +213,11 @@ static func _snap_mesh_ankles_planted(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, 
 		if not _planted_ankle_y.has(pair[1]):
 			continue
 		var target_y: float = float(_planted_ankle_y[pair[1]])
-		for _pass in 10:
+		for _pass in 22:
 			JointWorldRes.flush_skeleton(mesh_sk)
 			var tip_y: float = JointWorldRes.engine_bone_tip_world(mesh_sk, mid).y
 			var dy: float = target_y - tip_y
-			if absf(dy) < 0.01:
+			if absf(dy) < 0.006:
 				break
 			var hinge := _mesh_parent_global_basis(mesh_sk, mid).x.normalized()
 			var step: float = clampf(dy * 0.92 * blend, -0.08, 0.08)
