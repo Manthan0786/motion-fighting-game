@@ -23,6 +23,8 @@ const MODEL_TO_POSE: Dictionary = {
 const DISPLAY_MAX_TWIST_DEG: float = 52.0
 const DISPLAY_ARM_TWIST_DEG: float = 78.0
 
+static var _planted_ankle_y: Dictionary = {}
+
 const MESH_IDLE_OFFSET: Dictionary = {
 	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(10), 0, deg_to_rad(-8)),
 	"Skeleton_arm_joint_R": Vector3(deg_to_rad(10), 0, deg_to_rad(8)),
@@ -62,10 +64,11 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 		return
 	var blend := clampf(display_blend, 0.0, 1.0)
 	JointWorldRes.flush_skeleton(pose_sk)
-	if _mesh_should_drive_pelvis(pose_sk):
-		_apply_mesh_pelvis_from_pose_hips(pose_sk, mesh_sk, blend)
+	var ik_sides := _mesh_leg_ik_sides(pose_sk)
 	for mesh_name in MODEL_TO_POSE.keys():
 		var pose_name: String = MODEL_TO_POSE[mesh_name]
+		if pose_name.contains("leg") and _leg_side_uses_ik(pose_name, ik_sides):
+			continue
 		var pid := pose_sk.find_bone(pose_name)
 		var mid := mesh_sk.find_bone(mesh_name)
 		if pid < 0 or mid < 0:
@@ -91,23 +94,159 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 			mesh_sk.set_bone_pose_rotation(mid, _clamp_twist_from_idle(idle_q, posed, max_twist))
 	for mid in range(mesh_sk.get_bone_count()):
 		mesh_sk.force_update_bone_child_transform(mid)
-	if not _mesh_should_drive_pelvis(pose_sk) and _mesh_both_legs_bent(pose_sk):
-		_apply_mesh_bent_legs_ik(pose_sk, mesh_sk, blend)
-		for mid in range(mesh_sk.get_bone_count()):
+	_update_planted_ankle_cache(pose_sk, mesh_sk)
+	_apply_mesh_legs_ik(pose_sk, mesh_sk, blend, ik_sides)
+	_snap_mesh_ankles_planted(pose_sk, mesh_sk, blend)
+	_apply_mesh_torso_crouch_pitch(pose_sk, mesh_sk, blend)
+	for mid in range(mesh_sk.get_bone_count()):
+		mesh_sk.force_update_bone_child_transform(mid)
+
+
+static func _mesh_leg_ik_sides(pose_sk: Skeleton3D) -> Dictionary:
+	var out := {"left": false, "right": false}
+	if _leg_lifted(pose_sk, "left_upper_leg", "left_lower_leg"):
+		out["left"] = true
+	if _leg_lifted(pose_sk, "right_upper_leg", "right_lower_leg"):
+		out["right"] = true
+	return out
+
+
+static func _leg_lifted(pose_sk: Skeleton3D, upper: String, lower: String) -> bool:
+	var uid := pose_sk.find_bone(upper)
+	var lid := pose_sk.find_bone(lower)
+	if uid < 0 or lid < 0:
+		return false
+	var thigh := JointWorldRes.engine_segment_dir(pose_sk, upper)
+	if thigh.length_squared() < 1e-6 or thigh.dot(Vector3.DOWN) > 0.88:
+		return false
+	var knee_y: float = JointWorldRes.engine_bone_tip_world(pose_sk, uid).y
+	var ankle_y: float = JointWorldRes.engine_bone_tip_world(pose_sk, lid).y
+	return ankle_y > knee_y - 0.04
+
+
+static func _leg_side_uses_ik(pose_leg: String, ik_sides: Dictionary) -> bool:
+	if pose_leg.begins_with("left_"):
+		return ik_sides.get("left", false)
+	if pose_leg.begins_with("right_"):
+		return ik_sides.get("right", false)
+	return false
+
+
+static func _apply_mesh_torso_crouch_pitch(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
+	if not _mesh_both_legs_bent(pose_sk):
+		return
+	var flex_l: float = _pose_knee_flex_deg(pose_sk, "left_upper_leg", "left_lower_leg")
+	var flex_r: float = _pose_knee_flex_deg(pose_sk, "right_upper_leg", "right_lower_leg")
+	var torso: String = "torso_joint_3"
+	var mid := mesh_sk.find_bone(torso)
+	if mid < 0:
+		return
+	var pitch: float = clampf(deg_to_rad(168.0 - minf(flex_l, flex_r)) * 1.55, 0.0, deg_to_rad(62.0))
+	if pitch < 0.01:
+		return
+	var basis := _mesh_parent_global_basis(mesh_sk, mid)
+	var axis: Vector3 = basis.z.normalized()
+	if axis.length_squared() < 1e-6:
+		axis = basis.x.normalized()
+	var cur := mesh_sk.get_bone_pose_rotation(mid)
+	mesh_sk.set_bone_pose_rotation(mid, Quaternion(axis, pitch * blend) * cur)
+	mesh_sk.force_update_bone_child_transform(mid)
+	const PELVIS_MESH := "Skeleton_torso_joint_1"
+	var pm := mesh_sk.find_bone(PELVIS_MESH)
+	if pm >= 0:
+		var p_basis := _mesh_parent_global_basis(mesh_sk, pm)
+		var p_axis: Vector3 = p_basis.z.normalized()
+		var p_cur := mesh_sk.get_bone_pose_rotation(pm)
+		mesh_sk.set_bone_pose_rotation(pm, Quaternion(p_axis, pitch * 0.65 * blend) * p_cur)
+		mesh_sk.force_update_bone_child_transform(pm)
+
+
+static func _update_planted_ankle_cache(pose_sk: Skeleton3D, mesh_sk: Skeleton3D) -> void:
+	if _pose_knee_flex_deg(pose_sk, "left_upper_leg", "left_lower_leg") < 172.0:
+		return
+	if _pose_knee_flex_deg(pose_sk, "right_upper_leg", "right_lower_leg") < 172.0:
+		return
+	for side_mesh in ["leg_joint_L_2", "leg_joint_R_2"]:
+		var mid := mesh_sk.find_bone(side_mesh)
+		if mid >= 0:
+			JointWorldRes.flush_skeleton(mesh_sk)
+			_planted_ankle_y[side_mesh] = JointWorldRes.engine_bone_tip_world(mesh_sk, mid).y
+
+
+static func _snap_mesh_ankles_planted(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
+	var pairs: Array = [
+		["left_lower_leg", "leg_joint_L_2"],
+		["right_lower_leg", "leg_joint_R_2"],
+	]
+	var use_planted: bool = _mesh_both_legs_bent(pose_sk)
+	if not use_planted:
+		return
+	for pair in pairs:
+		var pid := pose_sk.find_bone(pair[0])
+		var mid := mesh_sk.find_bone(pair[1])
+		if pid < 0 or mid < 0:
+			continue
+		if not _planted_ankle_y.has(pair[1]):
+			continue
+		var target_y: float = float(_planted_ankle_y[pair[1]])
+		for _pass in 10:
+			JointWorldRes.flush_skeleton(mesh_sk)
+			var tip_y: float = JointWorldRes.engine_bone_tip_world(mesh_sk, mid).y
+			var dy: float = target_y - tip_y
+			if absf(dy) < 0.01:
+				break
+			var hinge := _mesh_parent_global_basis(mesh_sk, mid).x.normalized()
+			var step: float = clampf(dy * 0.92 * blend, -0.08, 0.08)
+			var cur := mesh_sk.get_bone_pose_rotation(mid)
+			mesh_sk.set_bone_pose_rotation(mid, Quaternion(hinge, step) * cur)
 			mesh_sk.force_update_bone_child_transform(mid)
 
 
-static func _apply_mesh_bent_legs_ik(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
+static func _pose_knee_flex_deg(pose_sk: Skeleton3D, upper: String, lower: String) -> float:
+	var uid := pose_sk.find_bone(upper)
+	var lid := pose_sk.find_bone(lower)
+	if uid < 0 or lid < 0:
+		return -1.0
+	var thigh_dir := (
+		JointWorldRes.engine_bone_tip_world(pose_sk, uid)
+		- JointWorldRes.engine_bone_origin_world(pose_sk, uid)
+	)
+	var shin_dir := (
+		JointWorldRes.engine_bone_tip_world(pose_sk, lid)
+		- JointWorldRes.engine_bone_origin_world(pose_sk, lid)
+	)
+	if thigh_dir.length_squared() < 1e-8 or shin_dir.length_squared() < 1e-8:
+		return -1.0
+	return rad_to_deg(thigh_dir.angle_to(-shin_dir.normalized()))
+
+
+static func _mesh_knee_flex_deg(mesh_sk: Skeleton3D, thigh: String, shin: String) -> float:
+	var th := mesh_sk.find_bone(thigh)
+	var sh := mesh_sk.find_bone(shin)
+	if th < 0 or sh < 0:
+		return -1.0
+	var thigh_dir := JointWorldRes.engine_bone_tip_world(mesh_sk, th) - JointWorldRes.engine_bone_origin_world(mesh_sk, th)
+	var shin_dir := JointWorldRes.engine_bone_tip_world(mesh_sk, sh) - JointWorldRes.engine_bone_origin_world(mesh_sk, sh)
+	if thigh_dir.length_squared() < 1e-8 or shin_dir.length_squared() < 1e-8:
+		return -1.0
+	return rad_to_deg(thigh_dir.angle_to(-shin_dir.normalized()))
+
+
+static func _apply_mesh_legs_ik(
+	pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float, ik_sides: Dictionary
+) -> void:
 	var chains: Array = [
-		["left_upper_leg", "left_lower_leg", "leg_joint_L_1", "leg_joint_L_2"],
-		["right_upper_leg", "right_lower_leg", "leg_joint_R_1", "leg_joint_R_2"],
+		["left", "left_upper_leg", "left_lower_leg", "leg_joint_L_1", "leg_joint_L_2"],
+		["right", "right_upper_leg", "right_lower_leg", "leg_joint_R_1", "leg_joint_R_2"],
 	]
 	JointWorldRes.flush_skeleton(pose_sk)
 	for chain in chains:
-		var pu := pose_sk.find_bone(chain[0])
-		var pl := pose_sk.find_bone(chain[1])
-		var mt := mesh_sk.find_bone(chain[2])
-		var ms := mesh_sk.find_bone(chain[3])
+		if not ik_sides.get(chain[0], false):
+			continue
+		var pu := pose_sk.find_bone(chain[1])
+		var pl := pose_sk.find_bone(chain[2])
+		var mt := mesh_sk.find_bone(chain[3])
+		var ms := mesh_sk.find_bone(chain[4])
 		if pu < 0 or pl < 0 or mt < 0 or ms < 0:
 			continue
 		var knee_goal: Vector3 = JointWorldRes.engine_bone_tip_world(pose_sk, pu)
@@ -116,11 +255,11 @@ static func _apply_mesh_bent_legs_ik(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, b
 		var thigh_len: float = mesh_sk.get_bone_rest(mt).origin.length()
 		var shin_len: float = mesh_sk.get_bone_rest(ms).origin.length()
 		var knee_w: Vector3 = _two_bone_knee(hip_w, ankle_goal, knee_goal, thigh_len, shin_len)
-		_aim_mesh_bone_at(mesh_sk, chain[2], knee_w, hip_w, blend)
+		_aim_mesh_bone_at(mesh_sk, chain[3], knee_w, hip_w, blend)
 		JointWorldRes.flush_skeleton(mesh_sk)
 		mesh_sk.force_update_bone_child_transform(mt)
 		var knee_o: Vector3 = JointWorldRes.engine_bone_tip_world(mesh_sk, mt)
-		_aim_mesh_bone_at(mesh_sk, chain[3], ankle_goal, knee_o, blend)
+		_aim_mesh_bone_at(mesh_sk, chain[4], ankle_goal, knee_o, blend)
 		mesh_sk.force_update_bone_child_transform(ms)
 
 
@@ -170,48 +309,11 @@ static func _two_bone_knee(
 
 
 static func _mesh_both_legs_bent(pose_sk: Skeleton3D) -> bool:
-	for side in ["left", "right"]:
-		var thigh := JointWorldRes.engine_segment_dir(pose_sk, "%s_upper_leg" % side)
-		var shin := JointWorldRes.engine_segment_dir(pose_sk, "%s_lower_leg" % side)
-		if thigh.length_squared() < 1e-6 or shin.length_squared() < 1e-6:
-			return false
-		if thigh.angle_to(shin) <= deg_to_rad(8.0):
+	for upper_lower in [["left_upper_leg", "left_lower_leg"], ["right_upper_leg", "right_lower_leg"]]:
+		var flex: float = _pose_knee_flex_deg(pose_sk, upper_lower[0], upper_lower[1])
+		if flex < 0.0 or flex > 162.0:
 			return false
 	return true
-
-
-static func _mesh_should_drive_pelvis(pose_sk: Skeleton3D) -> bool:
-	var thigh := JointWorldRes.engine_segment_dir(pose_sk, "left_upper_leg")
-	var shin := JointWorldRes.engine_segment_dir(pose_sk, "left_lower_leg")
-	if thigh.length_squared() < 1e-6 or shin.length_squared() < 1e-6:
-		return false
-	if thigh.dot(Vector3.DOWN) < 0.72:
-		return false
-	# Bent knees (crouch): pelvis global copy fights the spine solve.
-	if thigh.angle_to(shin) > deg_to_rad(8.0):
-		return false
-	return true
-
-
-static func _apply_mesh_pelvis_from_pose_hips(
-	pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float
-) -> void:
-	const PELVIS_MESH := "Skeleton_torso_joint_1"
-	const PELVIS_POSE := "hips"
-	var mid := mesh_sk.find_bone(PELVIS_MESH)
-	var pid := pose_sk.find_bone(PELVIS_POSE)
-	if mid < 0 or pid < 0:
-		return
-	var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
-	var q_track := _mesh_oriented_rotation_from_pose_global(pose_sk, pid, mesh_sk, mid)
-	var posed: Quaternion = rest_q.slerp(q_track, blend) if blend < 0.99 else q_track
-	if blend >= 0.99:
-		mesh_sk.set_bone_pose_rotation(mid, posed)
-	else:
-		mesh_sk.set_bone_pose_rotation(
-			mid, _clamp_twist_from_idle(rest_q, posed, DISPLAY_MAX_TWIST_DEG)
-		)
-	mesh_sk.force_update_bone_child_transform(mid)
 
 
 static func _mesh_rotation_from_pose_bone(
@@ -242,24 +344,6 @@ static func _mesh_rotation_from_pose_bone(
 	var q_bind := _quat_from_to(pose_axis, mesh_axis)
 	var q_twist := _extract_twist(q_pose, pose_axis)
 	return q_swing * q_bind * q_twist * q_bind.inverse()
-
-
-static func _mesh_oriented_rotation_from_pose_global(
-	pose_sk: Skeleton3D,
-	pose_id: int,
-	mesh_sk: Skeleton3D,
-	mesh_id: int,
-) -> Quaternion:
-	JointWorldRes.flush_skeleton(pose_sk)
-	JointWorldRes.flush_skeleton(mesh_sk)
-	var pose_gp: Transform3D = pose_sk.get_bone_global_pose(pose_id)
-	var pose_world: Transform3D = pose_sk.global_transform * pose_gp if pose_sk.is_inside_tree() else pose_gp
-	var parent_basis := _mesh_parent_global_basis(mesh_sk, mesh_id)
-	var rest_basis: Basis = mesh_sk.get_bone_rest(mesh_id).basis
-	if parent_basis.determinant() == 0.0:
-		return Quaternion.IDENTITY
-	var oriented: Basis = parent_basis.inverse() * pose_world.basis
-	return (oriented * rest_basis.inverse()).get_rotation_quaternion().normalized()
 
 
 static func _mesh_parent_global_basis(mesh_sk: Skeleton3D, bone_id: int) -> Basis:

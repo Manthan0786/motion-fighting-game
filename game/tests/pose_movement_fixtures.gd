@@ -79,7 +79,7 @@ static func bend_left_elbow(base: Dictionary) -> Dictionary:
 	var s: Vector3 = p["left_shoulder"] as Vector3
 	var e: Vector3 = p["left_elbow"] as Vector3
 	var upper: Vector3 = (e - s).normalized()
-	p["left_wrist"] = e + upper * 0.085
+	p["left_wrist"] = e - upper * 0.12 + Vector3(-0.04, 0, 0.03)
 	return p
 
 
@@ -88,29 +88,29 @@ static func bend_right_elbow(base: Dictionary) -> Dictionary:
 	var s: Vector3 = p["right_shoulder"] as Vector3
 	var e: Vector3 = p["right_elbow"] as Vector3
 	var upper: Vector3 = (e - s).normalized()
-	p["right_wrist"] = e + upper * 0.085
+	p["right_wrist"] = e - upper * 0.12 + Vector3(0.04, 0, 0.03)
 	return p
 
 
 static func crouch_standing(base: Dictionary) -> Dictionary:
 	var p := base.duplicate(true)
-	var torso_drop: float = 0.36
-	var hip_drop: float = 0.18
+	var torso_drop: float = 0.42
+	var hip_drop: float = 0.22
 	for k in [
 		"spine", "head", "left_shoulder", "right_shoulder",
 		"left_elbow", "right_elbow", "left_wrist", "right_wrist",
 	]:
 		if p.has(k):
-			p[k] = (p[k] as Vector3) + Vector3(0, -torso_drop, 0.08)
+			p[k] = (p[k] as Vector3) + Vector3(0, -torso_drop, 0.04)
 	for k in ["left_hip", "right_hip"]:
 		if p.has(k):
-			p[k] = (p[k] as Vector3) + Vector3(0, -hip_drop, 0.05)
+			p[k] = (p[k] as Vector3) + Vector3(0, -hip_drop, 0.03)
 	if p.has("root"):
-		p["root"] = (p["root"] as Vector3) + Vector3(0, -hip_drop, 0.05)
+		p["root"] = (p["root"] as Vector3) + Vector3(0, -hip_drop, 0.03)
 	var lk: Vector3 = p["left_knee"] as Vector3
 	var rk: Vector3 = p["right_knee"] as Vector3
-	p["left_knee"] = lk + Vector3(0, -0.10, 0.26)
-	p["right_knee"] = rk + Vector3(0, -0.10, 0.26)
+	p["left_knee"] = lk + Vector3(0, -0.16, 0.28)
+	p["right_knee"] = rk + Vector3(0, -0.16, 0.28)
 	return p
 
 
