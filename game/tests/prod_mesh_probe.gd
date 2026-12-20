@@ -443,8 +443,13 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 			if flex_l > 165.0 or flex_r > 165.0:
 				checks.append("FAIL knee not bent for crouch (L=%.1f R=%.1f deg)" % [flex_l, flex_r])
 			var sh0: float = float(baseline_mesh.get("shoulder_y", la.sh.y))
-			if la.sh.y > sh0 - 0.08:
-				checks.append("FAIL torso did not lower (shY=%.3f baseline=%.3f)" % [la.sh.y, sh0])
+			if la.sh.y > sh0 - 0.32:
+				checks.append(
+					"FAIL crouch too shallow (shY=%.3f baseline=%.3f need deep torso)"
+					% [la.sh.y, sh0]
+				)
+			if la.sh.y > 0.72:
+				checks.append("FAIL crouch shoulders still too high (shY=%.3f)" % la.sh.y)
 			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
 			var la0: float = float(baseline_mesh.get("L_ankle_y", ll.ankle.y))
@@ -460,7 +465,7 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 				)
 			var head_y: float = JW.engine_bone_tip_world(msk, msk.find_bone(MESH_HEAD)).y
 			var head_y0: float = float(baseline_mesh.get("head", Vector3.ZERO).y)
-			if head_y < head_y0 - 0.35:
+			if head_y < head_y0 - 0.52:
 				checks.append("FAIL crouch head dropped too far (Y %.3f vs %.3f)" % [head_y, head_y0])
 			if absf(la.sh.y - ra.sh.y) > 0.08:
 				checks.append("FAIL crouch shoulder Y uneven (L=%.3f R=%.3f)" % [la.sh.y, ra.sh.y])
