@@ -25,7 +25,6 @@ const DISPLAY_ARM_TWIST_DEG: float = 78.0
 
 static var _standing_leg_vertical: float = -1.0
 static var _standing_ankle_ground_y: float = INF
-static var _last_crouch_spine_pitch: float = 0.0
 
 const MESH_IDLE_OFFSET: Dictionary = {
 	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(10), 0, deg_to_rad(-8)),
@@ -212,27 +211,6 @@ const MESH_CROUCH_HEAD_SKIP: Array[String] = [
 	"Skeleton_neck_joint_2",
 ]
 
-static func _reapply_mesh_crouch_arms(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
-	for mesh_name in MODEL_TO_POSE.keys():
-		var pose_name: String = MODEL_TO_POSE[mesh_name]
-		if not pose_name.contains("arm"):
-			continue
-		var pid := pose_sk.find_bone(pose_name)
-		var mid := mesh_sk.find_bone(mesh_name)
-		if pid < 0 or mid < 0:
-			continue
-		var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
-		var idle_e: Vector3 = MESH_IDLE_OFFSET.get(mesh_name, Vector3.ZERO)
-		var idle_q := rest_q * Quaternion.from_euler(idle_e)
-		var q_pose := pose_sk.get_bone_pose_rotation(pid)
-		var q_mapped: Quaternion = _mesh_rotation_from_pose_bone(
-			pose_sk, pid, pose_name, mesh_sk, mid, q_pose
-		)
-		var posed: Quaternion = idle_q.slerp(q_mapped, blend)
-		mesh_sk.set_bone_pose_rotation(mid, posed)
-		mesh_sk.force_update_bone_child_transform(mid)
-
-
 static func _reapply_mesh_upper_body_from_pose(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
 	for mesh_name in MODEL_TO_POSE.keys():
 		var pose_name: String = MODEL_TO_POSE[mesh_name]
@@ -306,16 +284,6 @@ static func _aim_mesh_bone_at(
 		)
 
 
-static func _set_mesh_bone_idle_pose(mesh_sk: Skeleton3D, mesh_name: String) -> void:
-	var mid := mesh_sk.find_bone(mesh_name)
-	if mid < 0:
-		return
-	var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
-	var idle_e: Vector3 = MESH_IDLE_OFFSET.get(mesh_name, Vector3.ZERO)
-	mesh_sk.set_bone_pose_rotation(mid, rest_q * Quaternion.from_euler(idle_e))
-	mesh_sk.force_update_bone_child_transform(mid)
-
-
 static func _realign_mesh_crouch_head_upright(
 	pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float
 ) -> void:
@@ -323,42 +291,34 @@ static func _realign_mesh_crouch_head_upright(
 	var ph := pose_sk.find_bone("head")
 	if pu < 0 or ph < 0:
 		return
+	JointWorldRes.flush_skeleton(pose_sk)
+	JointWorldRes.flush_skeleton(mesh_sk)
+	var head_tip: Vector3 = JointWorldRes.engine_bone_tip_world(pose_sk, ph)
+	var head_goal: Vector3 = head_tip
 	var mn := mesh_sk.find_bone("Skeleton_neck_joint_1")
 	var mh := mesh_sk.find_bone("Skeleton_neck_joint_2")
 	if mn < 0 or mh < 0:
 		return
-	JointWorldRes.flush_skeleton(pose_sk)
-	JointWorldRes.flush_skeleton(mesh_sk)
-	_set_mesh_bone_idle_pose(mesh_sk, "Skeleton_neck_joint_1")
-	_set_mesh_bone_idle_pose(mesh_sk, "Skeleton_neck_joint_2")
-	if _last_crouch_spine_pitch > 0.001:
-		var n_basis := _mesh_parent_global_basis(mesh_sk, mn)
-		var n_axis: Vector3 = n_basis.x.normalized()
-		if n_axis.length_squared() > 1e-8:
-			var n_cur := mesh_sk.get_bone_pose_rotation(mn)
-			mesh_sk.set_bone_pose_rotation(
-				mn, Quaternion(n_axis, -_last_crouch_spine_pitch * 0.82) * n_cur
-			)
-			mesh_sk.force_update_bone_child_transform(mn)
-			mesh_sk.force_update_bone_child_transform(mh)
+	var neck_o: Vector3 = JointWorldRes.engine_bone_origin_world(mesh_sk, mn)
+	var neck_goal: Vector3 = JointWorldRes.engine_bone_tip_world(pose_sk, pu)
+	_aim_mesh_bone_at(mesh_sk, "Skeleton_neck_joint_1", neck_goal, neck_o, blend)
+	mesh_sk.force_update_bone_child_transform(mn)
+	var head_o: Vector3 = JointWorldRes.engine_bone_tip_world(mesh_sk, mn)
+	_aim_mesh_bone_at(mesh_sk, "Skeleton_neck_joint_2", head_goal, head_o, blend)
+	mesh_sk.force_update_bone_child_transform(mh)
 	const TARGET_HEAD_PITCH: float = -45.0
-	for _i in 4:
+	for _i in 2:
 		var pitch: float = _mesh_head_pitch_deg(mesh_sk)
 		var err: float = TARGET_HEAD_PITCH - pitch
-		if absf(err) < 4.0:
+		if absf(err) < 5.0:
 			break
-		var neck_bone: int = mh
-		if absf(err) > 30.0:
-			neck_bone = mn
-		var axis_basis := _mesh_parent_global_basis(mesh_sk, neck_bone)
+		var axis_basis := _mesh_parent_global_basis(mesh_sk, mh)
 		var axis: Vector3 = axis_basis.x.normalized()
 		if axis.length_squared() < 1e-8:
 			break
-		var gain: float = 0.38
-		var step: float = clampf(deg_to_rad(err) * gain * blend, -0.12, 0.12)
-		var cur := mesh_sk.get_bone_pose_rotation(neck_bone)
-		mesh_sk.set_bone_pose_rotation(neck_bone, Quaternion(axis, step) * cur)
-		mesh_sk.force_update_bone_child_transform(mn)
+		var step: float = clampf(deg_to_rad(err) * 0.38 * blend, -0.12, 0.12)
+		var cur := mesh_sk.get_bone_pose_rotation(mh)
+		mesh_sk.set_bone_pose_rotation(mh, Quaternion(axis, step) * cur)
 		mesh_sk.force_update_bone_child_transform(mh)
 
 
@@ -366,39 +326,7 @@ static func _apply_mesh_torso_crouch_pitch(pose_sk: Skeleton3D, mesh_sk: Skeleto
 	if not _pose_crouch_stance(pose_sk):
 		return
 	_reapply_mesh_upper_body_from_pose(pose_sk, mesh_sk, blend)
-	_apply_mesh_crouch_spine_sink(pose_sk, mesh_sk, blend)
 	_realign_mesh_crouch_head_upright(pose_sk, mesh_sk, blend)
-
-
-static func _apply_mesh_crouch_spine_sink(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
-	var flex_l: float = _pose_knee_flex_deg(pose_sk, "left_upper_leg", "left_lower_leg")
-	var flex_r: float = _pose_knee_flex_deg(pose_sk, "right_upper_leg", "right_lower_leg")
-	var flex_min: float = minf(flex_l, flex_r)
-	var pitch: float = clampf(deg_to_rad(168.0 - flex_min) * 1.55, 0.0, deg_to_rad(62.0))
-	_last_crouch_spine_pitch = pitch * blend
-	if pitch < 0.01:
-		return
-	const SPINE3 := "torso_joint_3"
-	var mid := mesh_sk.find_bone(SPINE3)
-	if mid < 0:
-		return
-	var basis := _mesh_parent_global_basis(mesh_sk, mid)
-	var axis: Vector3 = basis.z.normalized()
-	if axis.length_squared() < 1e-6:
-		axis = basis.x.normalized()
-	var cur := mesh_sk.get_bone_pose_rotation(mid)
-	mesh_sk.set_bone_pose_rotation(mid, Quaternion(axis, pitch * blend) * cur)
-	mesh_sk.force_update_bone_child_transform(mid)
-	const SPINE2 := "Skeleton_torso_joint_2"
-	var s2 := mesh_sk.find_bone(SPINE2)
-	if s2 >= 0:
-		var s_basis := _mesh_parent_global_basis(mesh_sk, s2)
-		var s_axis: Vector3 = s_basis.z.normalized()
-		if s_axis.length_squared() < 1e-6:
-			s_axis = s_basis.x.normalized()
-		var s_cur := mesh_sk.get_bone_pose_rotation(s2)
-		mesh_sk.set_bone_pose_rotation(s2, Quaternion(s_axis, pitch * 0.45 * blend) * s_cur)
-		mesh_sk.force_update_bone_child_transform(s2)
 
 
 static func _pose_knee_flex_deg(pose_sk: Skeleton3D, upper: String, lower: String) -> float:

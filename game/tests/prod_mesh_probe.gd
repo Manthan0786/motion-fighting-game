@@ -294,6 +294,10 @@ func _mesh_metrics_snapshot(vis) -> Dictionary:
 		"head": head,
 		"head_pitch": _head_pitch_deg(msk),
 		"shoulder_y": sh_y,
+		"L_sh_z": la.sh.z if not la.is_empty() else 0.0,
+		"R_sh_z": ra.sh.z if not ra.is_empty() else 0.0,
+		"L_wrist_z": la.wr.z if not la.is_empty() else 0.0,
+		"R_wrist_z": ra.wr.z if not ra.is_empty() else 0.0,
 		"L_ankle_y": ll.ankle.y if not ll.is_empty() else 0.0,
 		"R_ankle_y": rl.ankle.y if not rl.is_empty() else 0.0,
 		"L_wr_el": la.wr.distance_to(la.el) if not la.is_empty() else 0.0,
@@ -512,11 +516,41 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 				checks.append(
 					"FAIL crouch head not upright (~-45 deg, head_pitch_deg=%.2f)" % pitch_c
 				)
-			if absf(la.sh.y - ra.sh.y) > 0.08:
-				checks.append("FAIL crouch shoulder Y uneven (L=%.3f R=%.3f)" % [la.sh.y, ra.sh.y])
-			if la.sh.z < -0.30 or ra.sh.z < -0.30:
+			if absf(la.sh.y - ra.sh.y) > 0.03:
 				checks.append(
-					"FAIL crouch shoulders thrust forward (L_z=%.3f R_z=%.3f)" % [la.sh.z, ra.sh.z]
+					"FAIL crouch shoulder Y uneven (L=%.4f R=%.4f)" % [la.sh.y, ra.sh.y]
+				)
+			var shz_l0: float = float(baseline_mesh.get("L_sh_z", la.sh.z))
+			var shz_r0: float = float(baseline_mesh.get("R_sh_z", ra.sh.z))
+			if absf(la.sh.z - shz_l0) > 0.08:
+				checks.append(
+					"FAIL L shoulder Z slid forward (%.4f vs standing %.4f)"
+					% [la.sh.z, shz_l0]
+				)
+			if absf(ra.sh.z - shz_r0) > 0.08:
+				checks.append(
+					"FAIL R shoulder Z slid forward (%.4f vs standing %.4f)"
+					% [ra.sh.z, shz_r0]
+				)
+			var head_c: Vector3 = JW.engine_bone_tip_world(
+				msk, msk.find_bone(MESH_HEAD)
+			)
+			if head_c.y <= la.sh.y + 0.02 or head_c.y <= ra.sh.y + 0.02:
+				checks.append(
+					"FAIL crouch head not above shoulders (head Y=%.4f L_sh=%.4f R_sh=%.4f)"
+					% [head_c.y, la.sh.y, ra.sh.y]
+				)
+			var wrz_l0: float = float(baseline_mesh.get("L_wrist_z", la.wr.z))
+			var wrz_r0: float = float(baseline_mesh.get("R_wrist_z", ra.wr.z))
+			if absf(la.wr.z - wrz_l0) > 0.08:
+				checks.append(
+					"FAIL L wrist shot forward (Z %.4f vs standing %.4f)"
+					% [la.wr.z, wrz_l0]
+				)
+			if absf(ra.wr.z - wrz_r0) > 0.08:
+				checks.append(
+					"FAIL R wrist shot forward (Z %.4f vs standing %.4f)"
+					% [ra.wr.z, wrz_r0]
 				)
 		"lift_left_leg":
 			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
