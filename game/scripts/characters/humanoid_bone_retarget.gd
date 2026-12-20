@@ -25,6 +25,7 @@ const DISPLAY_ARM_TWIST_DEG: float = 78.0
 
 static var _standing_leg_vertical: float = -1.0
 static var _standing_ankle_ground_y: float = INF
+static var _standing_ankle_world: Dictionary = {}
 
 const MESH_IDLE_OFFSET: Dictionary = {
 	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(10), 0, deg_to_rad(-8)),
@@ -153,49 +154,112 @@ static func _apply_mesh_legs(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: fl
 		return
 	var pelvis_rest: Vector3 = mesh_sk.get_bone_rest(pelvis).origin
 	mesh_sk.set_bone_pose_position(pelvis, pelvis_rest)
-	for pass_i in 1:
-		var ankles: Array[int] = []
-		var hip_y := 0.0
-		var leg_len := 0.0
-		for chain in MESH_LEG_CHAINS:
-			var th := mesh_sk.find_bone(chain["thigh"])
-			var sh := mesh_sk.find_bone(chain["shin"])
-			if th < 0 or sh < 0:
-				return
-			var an := _first_child(mesh_sk, sh)
-			if an < 0:
-				return
-			var thigh_dir := JointWorldRes.engine_segment_dir(pose_sk, chain["pose_thigh"])
-			var shin_dir := JointWorldRes.engine_segment_dir(pose_sk, chain["pose_shin"])
-			_aim_bone_at_child(mesh_sk, th, sh, thigh_dir, chain["thigh"], blend)
-			_aim_bone_at_child(mesh_sk, sh, an, shin_dir, chain["shin"], blend)
-			ankles.append(an)
-			var hip_w := JointWorldRes.engine_bone_origin_world(mesh_sk, th)
-			var knee_w := JointWorldRes.engine_bone_origin_world(mesh_sk, sh)
-			var ankle_w := JointWorldRes.engine_bone_origin_world(mesh_sk, an)
-			hip_y += hip_w.y * 0.5
-			leg_len = maxf(leg_len, hip_w.distance_to(knee_w) + knee_w.distance_to(ankle_w))
-			var vert_span: float = hip_w.y - ankle_w.y
-			if pass_i == 0 and _pose_knee_flex_deg(pose_sk, chain["pose_thigh"], chain["pose_shin"]) >= 172.0:
-				_standing_leg_vertical = maxf(_standing_leg_vertical, vert_span)
-				_standing_ankle_ground_y = minf(_standing_ankle_ground_y, ankle_w.y)
-		var leg_ref: float = leg_len
-		if _pose_crouch_stance(pose_sk) and _standing_leg_vertical > 0.05:
-			leg_ref = _standing_leg_vertical
-		var ground_y: float = hip_y - leg_ref
-		var lowest_y: float = INF
-		for an in ankles:
-			lowest_y = minf(lowest_y, JointWorldRes.engine_bone_origin_world(mesh_sk, an).y)
-		var drop: float = minf(0.0, ground_y - lowest_y) * blend
-		if _pose_crouch_stance(pose_sk) and _standing_ankle_ground_y < INF:
-			# Plant at standing ankle height — never drop past standing ground (maxf = less negative).
-			var plant_drop: float = minf(0.0, _standing_ankle_ground_y - lowest_y) * blend
-			drop = maxf(drop, plant_drop)
-		if absf(drop) < 1e-5:
-			continue
-		var local_delta: Vector3 = _mesh_parent_global_basis(mesh_sk, pelvis).inverse() * Vector3(0.0, drop, 0.0)
+	var ankles: Array[int] = []
+	var hip_y := 0.0
+	var leg_len := 0.0
+	for chain in MESH_LEG_CHAINS:
+		var th := mesh_sk.find_bone(chain["thigh"])
+		var sh := mesh_sk.find_bone(chain["shin"])
+		if th < 0 or sh < 0:
+			return
+		var an := _first_child(mesh_sk, sh)
+		if an < 0:
+			return
+		var thigh_dir := JointWorldRes.engine_segment_dir(pose_sk, chain["pose_thigh"])
+		var shin_dir := JointWorldRes.engine_segment_dir(pose_sk, chain["pose_shin"])
+		_aim_bone_at_child(mesh_sk, th, sh, thigh_dir, chain["thigh"], blend)
+		_aim_bone_at_child(mesh_sk, sh, an, shin_dir, chain["shin"], blend)
+		ankles.append(an)
+		var hip_w := JointWorldRes.engine_bone_origin_world(mesh_sk, th)
+		var knee_w := JointWorldRes.engine_bone_origin_world(mesh_sk, sh)
+		var ankle_w := JointWorldRes.engine_bone_origin_world(mesh_sk, an)
+		hip_y += hip_w.y * 0.5
+		leg_len = maxf(leg_len, hip_w.distance_to(knee_w) + knee_w.distance_to(ankle_w))
+		var vert_span: float = hip_w.y - ankle_w.y
+		if (
+			_pose_knee_flex_deg(pose_sk, chain["pose_thigh"], chain["pose_shin"]) >= 172.0
+			and not _pose_crouch_stance(pose_sk)
+		):
+			_standing_leg_vertical = maxf(_standing_leg_vertical, vert_span)
+			_standing_ankle_ground_y = minf(_standing_ankle_ground_y, ankle_w.y)
+			_standing_ankle_world[chain["shin"]] = ankle_w
+	var leg_ref: float = leg_len
+	if _pose_crouch_stance(pose_sk) and _standing_leg_vertical > 0.05:
+		leg_ref = _standing_leg_vertical
+	var ground_y: float = hip_y - leg_ref
+	var lowest_y: float = INF
+	for an in ankles:
+		lowest_y = minf(lowest_y, JointWorldRes.engine_bone_origin_world(mesh_sk, an).y)
+	var drop: float = minf(0.0, ground_y - lowest_y) * blend
+	if _pose_crouch_stance(pose_sk) and _standing_ankle_ground_y < INF:
+		var plant_drop: float = minf(0.0, _standing_ankle_ground_y - lowest_y) * blend
+		drop = maxf(drop, plant_drop)
+	if absf(drop) >= 1e-5:
+		var local_delta: Vector3 = (
+			_mesh_parent_global_basis(mesh_sk, pelvis).inverse() * Vector3(0.0, drop, 0.0)
+		)
 		mesh_sk.set_bone_pose_position(pelvis, mesh_sk.get_bone_pose_position(pelvis) + local_delta)
 		mesh_sk.force_update_bone_child_transform(pelvis)
+	if _pose_crouch_stance(pose_sk):
+		for _refine_pass in 3:
+			_refine_mesh_crouch_legs_to_pose_knees(pose_sk, mesh_sk, blend)
+			_plant_crouch_pelvis_at_standing_ankles(mesh_sk, pelvis, blend)
+
+
+static func _refine_mesh_crouch_legs_to_pose_knees(
+	pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float
+) -> void:
+	JointWorldRes.flush_skeleton(pose_sk)
+	for chain in MESH_LEG_CHAINS:
+		var shin_key: String = chain["shin"]
+		if not _standing_ankle_world.has(shin_key):
+			continue
+		var pid_th := pose_sk.find_bone(chain["pose_thigh"])
+		var pid_sh := pose_sk.find_bone(chain["pose_shin"])
+		var th := mesh_sk.find_bone(chain["thigh"])
+		var sh := mesh_sk.find_bone(chain["shin"])
+		if pid_th < 0 or pid_sh < 0 or th < 0 or sh < 0:
+			continue
+		var an := _first_child(mesh_sk, sh)
+		if an < 0:
+			continue
+		var knee_goal: Vector3 = JointWorldRes.engine_bone_tip_world(pose_sk, pid_th)
+		var ankle_goal: Vector3 = _standing_ankle_world[shin_key]
+		JointWorldRes.flush_skeleton(mesh_sk)
+		var hip_w: Vector3 = JointWorldRes.engine_bone_origin_world(mesh_sk, th)
+		var thigh_dir: Vector3 = knee_goal - hip_w
+		_aim_bone_at_child(mesh_sk, th, sh, thigh_dir, chain["thigh"], blend)
+		mesh_sk.force_update_bone_child_transform(th)
+		JointWorldRes.flush_skeleton(mesh_sk)
+		var knee_w: Vector3 = JointWorldRes.engine_bone_origin_world(mesh_sk, sh)
+		var shin_dir: Vector3 = ankle_goal - knee_w
+		_aim_bone_at_child(mesh_sk, sh, an, shin_dir, chain["shin"], blend)
+		mesh_sk.force_update_bone_child_transform(sh)
+
+
+static func _plant_crouch_pelvis_at_standing_ankles(
+	mesh_sk: Skeleton3D, pelvis: int, blend: float
+) -> void:
+	if _standing_ankle_ground_y >= INF:
+		return
+	var lowest_y: float = INF
+	for chain in MESH_LEG_CHAINS:
+		var sh := mesh_sk.find_bone(chain["shin"])
+		if sh < 0:
+			continue
+		var an := _first_child(mesh_sk, sh)
+		if an < 0:
+			continue
+		JointWorldRes.flush_skeleton(mesh_sk)
+		lowest_y = minf(lowest_y, JointWorldRes.engine_bone_origin_world(mesh_sk, an).y)
+	if lowest_y >= INF:
+		return
+	var drop: float = minf(0.0, _standing_ankle_ground_y - lowest_y) * blend
+	if absf(drop) < 1e-5:
+		return
+	var local_delta: Vector3 = _mesh_parent_global_basis(mesh_sk, pelvis).inverse() * Vector3(0.0, drop, 0.0)
+	mesh_sk.set_bone_pose_position(pelvis, mesh_sk.get_bone_pose_position(pelvis) + local_delta)
+	mesh_sk.force_update_bone_child_transform(pelvis)
 
 
 static func _pose_crouch_stance(pose_sk: Skeleton3D) -> bool:
