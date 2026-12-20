@@ -26,6 +26,12 @@ const DISPLAY_ARM_TWIST_DEG: float = 78.0
 static var _standing_leg_vertical: float = -1.0
 static var _standing_ankle_ground_y: float = INF
 
+
+static func reset_standing_leg_cache() -> void:
+	_standing_leg_vertical = -1.0
+	_standing_ankle_ground_y = INF
+
+
 const MESH_IDLE_OFFSET: Dictionary = {
 	"Skeleton_arm_joint_L__4_": Vector3(deg_to_rad(10), 0, deg_to_rad(-8)),
 	"Skeleton_arm_joint_R": Vector3(deg_to_rad(10), 0, deg_to_rad(8)),

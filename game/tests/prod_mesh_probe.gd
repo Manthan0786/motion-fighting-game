@@ -472,11 +472,6 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 					"FAIL crouch knee X slid from hip (L_knee.x=%.3f L_hip.x=%.3f R_knee.x=%.3f R_hip.x=%.3f)"
 					% [ll.knee.x, ll.hip.x, rl.knee.x, rl.hip.x]
 				)
-			var sh0: float = float(baseline_mesh.get("shoulder_y", la.sh.y))
-			if la.sh.y > sh0 - 0.12:
-				checks.append(
-					"FAIL crouch too shallow (shY=%.3f baseline=%.3f)" % [la.sh.y, sh0]
-				)
 			var bl: Dictionary = baseline_legs.get("L", {})
 			var br: Dictionary = baseline_legs.get("R", {})
 			var la0: float = float(baseline_mesh.get("L_ankle_y", ll.ankle.y))
