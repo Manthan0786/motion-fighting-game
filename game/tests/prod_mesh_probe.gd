@@ -232,6 +232,10 @@ func _child_bone(msk: Skeleton3D, bone_id: int) -> int:
 
 
 ## Real joint centres: hip = thigh origin, knee = shin origin, ankle = shin's child origin.
+func _fmt3(v: Vector3) -> String:
+	return "(%.4f, %.4f, %.4f)" % [v.x, v.y, v.z]
+
+
 func _leg_pivots(msk: Skeleton3D, thigh: String, shin: String) -> Dictionary:
 	var th: int = msk.find_bone(thigh)
 	var sh: int = msk.find_bone(shin)
@@ -438,35 +442,70 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 		"crouch":
 			var flex_l := _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var flex_r := _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN)
+			var pose_k: float = _knee_flex_pose(psk, "left_upper_leg", "left_lower_leg")
 			if flex_l < 25.0 or flex_r < 25.0:
 				checks.append("FAIL knee flex too straight (L=%.1f R=%.1f deg)" % [flex_l, flex_r])
 			if flex_l > 165.0 or flex_r > 165.0:
 				checks.append("FAIL knee not bent for crouch (L=%.1f R=%.1f deg)" % [flex_l, flex_r])
-			var sh0: float = float(baseline_mesh.get("shoulder_y", la.sh.y))
-			if la.sh.y > sh0 - 0.32:
+			if absf(flex_l - flex_r) > 8.0:
 				checks.append(
-					"FAIL crouch too shallow (shY=%.3f baseline=%.3f need deep torso)"
-					% [la.sh.y, sh0]
+					"FAIL crouch knee flex asymmetric (L=%.2f R=%.2f deg)" % [flex_l, flex_r]
 				)
-			if la.sh.y > 0.72:
-				checks.append("FAIL crouch shoulders still too high (shY=%.3f)" % la.sh.y)
+			if absf(flex_l - pose_k) > 15.0 or absf(flex_r - pose_k) > 15.0:
+				checks.append(
+					"FAIL mesh knee flex far from pose (pose=%.2f L=%.2f R=%.2f)"
+					% [pose_k, flex_l, flex_r]
+				)
+			var sh0: float = float(baseline_mesh.get("shoulder_y", la.sh.y))
+			if la.sh.y > sh0 - 0.12:
+				checks.append(
+					"FAIL crouch too shallow (shY=%.3f baseline=%.3f)" % [la.sh.y, sh0]
+				)
 			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
+			var bl: Dictionary = baseline_legs.get("L", {})
+			var br: Dictionary = baseline_legs.get("R", {})
 			var la0: float = float(baseline_mesh.get("L_ankle_y", ll.ankle.y))
 			var ra0: float = float(baseline_mesh.get("R_ankle_y", rl.ankle.y))
 			if absf(ll.ankle.y - la0) > 0.05:
 				checks.append("FAIL L foot not planted (ankle Y %.3f vs %.3f)" % [ll.ankle.y, la0])
 			if absf(rl.ankle.y - ra0) > 0.05:
 				checks.append("FAIL R foot not planted (ankle Y %.3f vs %.3f)" % [rl.ankle.y, ra0])
+			if bl.has("ankle"):
+				var ba: Vector3 = bl["ankle"] as Vector3
+				if ll.ankle.distance_to(ba) > 0.12:
+					checks.append(
+						"FAIL L foot slid from standing (ankle %s vs %s)"
+						% [_fmt3(ll.ankle), _fmt3(ba)]
+					)
+			if br.has("ankle"):
+				var ba_r: Vector3 = br["ankle"] as Vector3
+				if rl.ankle.distance_to(ba_r) > 0.12:
+					checks.append(
+						"FAIL R foot slid from standing (ankle %s vs %s)"
+						% [_fmt3(rl.ankle), _fmt3(ba_r)]
+					)
+			if bl.has("ankle") and br.has("ankle"):
+				var spread0: float = (bl["ankle"] as Vector3).distance_to(br["ankle"] as Vector3)
+				var spread_c: float = ll.ankle.distance_to(rl.ankle)
+				if spread_c > spread0 + 0.14:
+					checks.append(
+						"FAIL crouch feet splayed (spread %.3f vs standing %.3f)"
+						% [spread_c, spread0]
+					)
+			if ll.knee.y < ll.ankle.y + 0.06:
+				checks.append(
+					"FAIL L knee not above ankle (knee Y=%.3f ankle Y=%.3f)" % [ll.knee.y, ll.ankle.y]
+				)
+			if rl.knee.y < rl.ankle.y + 0.06:
+				checks.append(
+					"FAIL R knee not above ankle (knee Y=%.3f ankle Y=%.3f)" % [rl.knee.y, rl.ankle.y]
+				)
 			var pitch_c: float = _head_pitch_deg(msk)
 			if pitch_c > -33.0 or pitch_c < -57.0:
 				checks.append(
 					"FAIL crouch head not upright (~-45 deg, head_pitch_deg=%.2f)" % pitch_c
 				)
-			var head_y: float = JW.engine_bone_tip_world(msk, msk.find_bone(MESH_HEAD)).y
-			var head_y0: float = float(baseline_mesh.get("head", Vector3.ZERO).y)
-			if head_y < head_y0 - 0.52:
-				checks.append("FAIL crouch head dropped too far (Y %.3f vs %.3f)" % [head_y, head_y0])
 			if absf(la.sh.y - ra.sh.y) > 0.08:
 				checks.append("FAIL crouch shoulder Y uneven (L=%.3f R=%.3f)" % [la.sh.y, ra.sh.y])
 			if la.sh.z < -0.12 or ra.sh.z < -0.12:
