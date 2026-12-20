@@ -91,7 +91,7 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 			mesh_sk.set_bone_pose_rotation(mid, _clamp_twist_from_idle(idle_q, posed, max_twist))
 	for mid in range(mesh_sk.get_bone_count()):
 		mesh_sk.force_update_bone_child_transform(mid)
-	if not _mesh_should_drive_pelvis(pose_sk):
+	if not _mesh_should_drive_pelvis(pose_sk) and _mesh_both_legs_bent(pose_sk):
 		_apply_mesh_bent_legs_ik(pose_sk, mesh_sk, blend)
 		for mid in range(mesh_sk.get_bone_count()):
 			mesh_sk.force_update_bone_child_transform(mid)
