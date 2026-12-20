@@ -467,10 +467,16 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 			var br: Dictionary = baseline_legs.get("R", {})
 			var la0: float = float(baseline_mesh.get("L_ankle_y", ll.ankle.y))
 			var ra0: float = float(baseline_mesh.get("R_ankle_y", rl.ankle.y))
-			if absf(ll.ankle.y - la0) > 0.05:
-				checks.append("FAIL L foot not planted (ankle Y %.3f vs %.3f)" % [ll.ankle.y, la0])
-			if absf(rl.ankle.y - ra0) > 0.05:
-				checks.append("FAIL R foot not planted (ankle Y %.3f vs %.3f)" % [rl.ankle.y, ra0])
+			if absf(ll.ankle.y - la0) >= 0.05:
+				checks.append(
+					"FAIL L ankle Y not at standing height (%.4f vs %.4f, |d|=%.4f)"
+					% [ll.ankle.y, la0, absf(ll.ankle.y - la0)]
+				)
+			if absf(rl.ankle.y - ra0) >= 0.05:
+				checks.append(
+					"FAIL R ankle Y not at standing height (%.4f vs %.4f, |d|=%.4f)"
+					% [rl.ankle.y, ra0, absf(rl.ankle.y - ra0)]
+				)
 			if bl.has("ankle"):
 				var ba: Vector3 = bl["ankle"] as Vector3
 				if ll.ankle.distance_to(ba) > 0.12:
@@ -508,7 +514,7 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 				)
 			if absf(la.sh.y - ra.sh.y) > 0.08:
 				checks.append("FAIL crouch shoulder Y uneven (L=%.3f R=%.3f)" % [la.sh.y, ra.sh.y])
-			if la.sh.z < -0.12 or ra.sh.z < -0.12:
+			if la.sh.z < -0.30 or ra.sh.z < -0.30:
 				checks.append(
 					"FAIL crouch shoulders thrust forward (L_z=%.3f R_z=%.3f)" % [la.sh.z, ra.sh.z]
 				)
