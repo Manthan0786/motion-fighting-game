@@ -97,3 +97,44 @@ static func engine_segment_dir(sk: Skeleton3D, bone_name: String) -> Vector3:
 	if d.length_squared() < 1e-8:
 		return Vector3.ZERO
 	return d.normalized()
+
+
+## Interior knee flex at the thigh-tip pivot (180° = straight / collinear thigh→shin).
+static func engine_leg_knee_flex_deg(sk: Skeleton3D, thigh_bone_id: int, shin_bone_id: int) -> float:
+	if sk == null or thigh_bone_id < 0 or shin_bone_id < 0:
+		return -1.0
+	flush_skeleton(sk)
+	var hip_w: Vector3 = engine_bone_origin_world(sk, thigh_bone_id)
+	var knee_w: Vector3 = engine_bone_tip_world(sk, thigh_bone_id)
+	var ankle_w: Vector3 = engine_bone_tip_world(sk, shin_bone_id)
+	var thigh_dir: Vector3 = knee_w - hip_w
+	var shin_dir: Vector3 = ankle_w - knee_w
+	if thigh_dir.length_squared() < 1e-8 or shin_dir.length_squared() < 1e-8:
+		return -1.0
+	var bend_rad: float = thigh_dir.normalized().angle_to(shin_dir.normalized())
+	return 180.0 - rad_to_deg(bend_rad)
+
+
+static func engine_leg_knee_flex_named(sk: Skeleton3D, thigh_name: String, shin_name: String) -> float:
+	var th := sk.find_bone(thigh_name)
+	var sh := sk.find_bone(shin_name)
+	return engine_leg_knee_flex_deg(sk, th, sh)
+
+
+## Legacy segment-origin measure (thigh origin→tip vs shin origin→tip); misreads Cesium mesh when
+## shin origin ≠ thigh-tip knee pivot.
+static func engine_leg_knee_flex_legacy_seg_deg(
+	sk: Skeleton3D, thigh_bone_id: int, shin_bone_id: int
+) -> float:
+	if sk == null or thigh_bone_id < 0 or shin_bone_id < 0:
+		return -1.0
+	flush_skeleton(sk)
+	var thigh_dir: Vector3 = (
+		engine_bone_tip_world(sk, thigh_bone_id) - engine_bone_origin_world(sk, thigh_bone_id)
+	)
+	var shin_dir: Vector3 = (
+		engine_bone_tip_world(sk, shin_bone_id) - engine_bone_origin_world(sk, shin_bone_id)
+	)
+	if thigh_dir.length_squared() < 1e-8 or shin_dir.length_squared() < 1e-8:
+		return -1.0
+	return rad_to_deg(thigh_dir.angle_to(-shin_dir.normalized()))

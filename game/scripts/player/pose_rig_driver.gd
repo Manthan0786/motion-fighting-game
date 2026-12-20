@@ -41,8 +41,17 @@ var _neutral_parent_dirs: Dictionary = {}  # bone_name -> unit dir in parent bas
 var _reference_local: Dictionary = {}
 var _history := MotionHistoryRes.new()
 var _debug_pose_hold: bool = false
+var _probe_stream_override: bool = false
 
 const HEAD_TRACK_BLEND: float = 1.0
+
+
+func set_probe_stream_override(enabled: bool) -> void:
+	_probe_stream_override = enabled
+
+
+func is_probe_stream_override() -> bool:
+	return _probe_stream_override
 
 
 func _ready() -> void:
@@ -80,7 +89,7 @@ func _process(delta: float) -> void:
 		bus != null and bool(bus.call("tracker_alive", now_ns, _tracker_timeout_ms()))
 	)
 	var fresh: bool = _packet_is_fresh(now_ns, bus)
-	var stream_ok: bool = (
+	var stream_ok: bool = _probe_stream_override or (
 		bus != null
 		and int(bus.get("last_receive_time_ns")) > 0
 		and float(bus.call("receive_rate_hz")) >= 3.0
@@ -115,9 +124,11 @@ func _on_pose(packet) -> void:
 	var t_s := Time.get_ticks_msec() / 1000.0
 	var bus := _pose_bus()
 	var rate_hz: float = bus.call("receive_rate_hz") if bus != null else 0.0
-	if not _tracking_allowed() or rate_hz < 3.0:
+	if not _probe_stream_override and (not _tracking_allowed() or rate_hz < 3.0):
 		_clear_tracking_reference()
 		_snap_to_mirror_idle()
+		return
+	if _probe_stream_override and not _tracking_allowed():
 		return
 	var positions := StatureRes.enrich_landmarks(_landmark_positions(packet))
 	if positions.is_empty():

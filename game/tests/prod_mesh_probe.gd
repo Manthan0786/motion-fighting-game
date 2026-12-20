@@ -4,6 +4,7 @@ extends Node
 const Fixtures = preload("res://tests/pose_movement_fixtures.gd")
 const JW = preload("res://scripts/pose/pose_joint_world.gd")
 const Stature = preload("res://scripts/pose/pose_stature.gd")
+const Retarget = preload("res://scripts/characters/humanoid_bone_retarget.gd")
 
 const CASES: Array[Dictionary] = [
 	{"name": "seated_hands_down", "cal": "seated", "pose_fn": ""},
@@ -60,14 +61,16 @@ func _flush() -> void:
 	var path := OS.get_environment("PROBE_OUT")
 	if path.is_empty():
 		return
-	var mode := FileAccess.WRITE_READ
+	var existing: String = ""
 	if FileAccess.file_exists(path):
-		mode = FileAccess.READ_WRITE
-	var f := FileAccess.open(path, mode)
+		existing = FileAccess.get_file_as_string(path)
+		if not existing.is_empty() and not existing.ends_with("\n"):
+			existing += "\n"
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return
-	if mode == FileAccess.READ_WRITE:
-		f.seek_end()
+	if not existing.is_empty():
+		f.store_string(existing)
 	for line in _out:
 		f.store_line(line)
 	f.close()
@@ -113,29 +116,36 @@ func _run_case(bus: Node, spec: Dictionary) -> void:
 	var driver = vis.get_pose_rig_driver()
 	var cal_lm := _cal_lm(spec["cal"])
 	for _i in 22:
-		await _tick(bus, cal_lm)
+		await _tick(bus, cal_lm, vis, _probe_force_full(cal_lm))
 	if not driver.calibrate_from_last():
 		_out.append("%s CAL_FAIL" % spec["name"])
 		rig.queue_free()
 		return
+	_arm_probe_stream(vis, driver, bus)
 	var pose_lm := _pose_lm(spec, cal_lm)
 	for _i in 70:
-		await _tick(bus, cal_lm)
+		await _tick(bus, cal_lm, vis, _probe_force_full(cal_lm))
 	for _i in 30:
 		await get_tree().process_frame
+	_sync_probe_display(vis)
 	_out.append("--- %s baseline_settled_cal ---" % spec["name"])
 	_baseline_legs = _leg_snapshot(vis)
 	_case_baseline = _mesh_metrics_snapshot(vis)
 	_log_pivots(vis, driver)
 	_out.append("--- %s after_pose stream ---" % spec["name"])
 	for _i in 82:
-		await _tick(bus, pose_lm)
+		await _tick(bus, pose_lm, vis, _probe_force_full(pose_lm))
+	_sync_probe_display(vis)
 	JW.flush_skeleton(vis.get_display_skeleton())
 	var prof := Stature.tracking_profile(Stature.enrich_landmarks(pose_lm))
 	_out.append("  tracking_mode=%s" % prof.get("mode", "?"))
 	if spec["name"] in ["crouch", "standing_neutral", "lift_left_leg"]:
 		var psk: Skeleton3D = vis.get_pose_skeleton()
 		JW.flush_skeleton(psk)
+		var pl_u: int = psk.find_bone("left_upper_leg")
+		var pl_l: int = psk.find_bone("left_lower_leg")
+		var pr_u: int = psk.find_bone("right_upper_leg")
+		var pr_l: int = psk.find_bone("right_lower_leg")
 		_out.append(
 			"  pose_L_knee_flex=%.2f pose_R_knee_flex=%.2f"
 			% [
@@ -143,14 +153,59 @@ func _run_case(bus: Node, spec: Dictionary) -> void:
 				_knee_flex_pose(psk, "right_upper_leg", "right_lower_leg"),
 			]
 		)
+		if spec["name"] == "standing_neutral" and pl_u >= 0 and pl_l >= 0 and pr_u >= 0 and pr_l >= 0:
+			_out.append(
+				"  pose_L_knee_flex_legacy=%.2f pose_R_knee_flex_legacy=%.2f"
+				% [
+					JW.engine_leg_knee_flex_legacy_seg_deg(psk, pl_u, pl_l),
+					JW.engine_leg_knee_flex_legacy_seg_deg(psk, pr_u, pr_l),
+				]
+			)
 	_log_pivots(vis, driver)
 	_run_checks(spec["name"], vis, _baseline_legs, _case_baseline)
+	driver.set_probe_stream_override(false)
 	rig.queue_free()
 
 
-func _tick(bus: Node, lm: Dictionary) -> void:
+func _arm_probe_stream(vis, driver, bus: Node) -> void:
+	if bus.has_method("set_mirror_tracking"):
+		bus.set_mirror_tracking(true)
+	if driver.has_method("set_probe_stream_override"):
+		driver.set_probe_stream_override(true)
+	driver._track_blend = 1.0
+	vis._display_blend = 1.0
+	_sync_probe_display(vis)
+
+
+func _sync_probe_display(vis) -> void:
+	var psk: Skeleton3D = vis.get_pose_skeleton()
+	var msk: Skeleton3D = vis.get_display_skeleton()
+	if psk == null or msk == null:
+		return
+	Retarget.apply_pose_to_display(psk, msk, 1.0)
+	vis._display_blend = 1.0
+
+
+func _probe_force_full(lm: Dictionary) -> bool:
+	return Stature.tracking_profile(Stature.enrich_landmarks(lm)).get("mode", "") == "full"
+
+
+func _tick(bus: Node, lm: Dictionary, vis = null, force_full: bool = false) -> void:
 	bus.accept_packet(_pkt(lm), Time.get_ticks_usec() * 1000, 5000.0)
+	if vis != null:
+		var driver = vis.get_pose_rig_driver()
+		if driver != null:
+			driver._track_blend = 1.0
+			if driver.is_probe_stream_override():
+				driver.debug_apply_landmarks(
+					Stature.enrich_landmarks(lm.duplicate(true)), 1.0, force_full
+				)
 	await get_tree().process_frame
+	if vis != null:
+		var driver2 = vis.get_pose_rig_driver()
+		if driver2 != null:
+			driver2._track_blend = 1.0
+		_sync_probe_display(vis)
 
 
 func _v3(v: Vector3) -> String:
@@ -169,15 +224,26 @@ func _arm_pivots(msk: Skeleton3D, ua_name: String, fa_name: String) -> Dictionar
 	}
 
 
+func _child_bone(msk: Skeleton3D, bone_id: int) -> int:
+	for i in range(msk.get_bone_count()):
+		if msk.get_bone_parent(i) == bone_id:
+			return i
+	return -1
+
+
+## Real joint centres: hip = thigh origin, knee = shin origin, ankle = shin's child origin.
 func _leg_pivots(msk: Skeleton3D, thigh: String, shin: String) -> Dictionary:
 	var th: int = msk.find_bone(thigh)
 	var sh: int = msk.find_bone(shin)
 	if th < 0 or sh < 0:
 		return {}
+	var an: int = _child_bone(msk, sh)
+	if an < 0:
+		return {}
 	return {
 		"hip": JW.engine_bone_origin_world(msk, th),
-		"knee": JW.engine_bone_tip_world(msk, th),
-		"ankle": JW.engine_bone_tip_world(msk, sh),
+		"knee": JW.engine_bone_origin_world(msk, sh),
+		"ankle": JW.engine_bone_origin_world(msk, an),
 	}
 
 
@@ -236,25 +302,18 @@ func _mesh_metrics_snapshot(vis) -> Dictionary:
 func _knee_flex_pose(psk: Skeleton3D, upper: String, lower: String) -> float:
 	var uid: int = psk.find_bone(upper)
 	var lid: int = psk.find_bone(lower)
-	if uid < 0 or lid < 0:
-		return -1.0
-	var thigh_dir: Vector3 = JW.engine_bone_tip_world(psk, uid) - JW.engine_bone_origin_world(psk, uid)
-	var shin_dir: Vector3 = JW.engine_bone_tip_world(psk, lid) - JW.engine_bone_origin_world(psk, lid)
-	if thigh_dir.length_squared() < 1e-8 or shin_dir.length_squared() < 1e-8:
-		return -1.0
-	return rad_to_deg(thigh_dir.angle_to(-shin_dir.normalized()))
+	return JW.engine_leg_knee_flex_deg(psk, uid, lid)
 
 
 func _knee_flex_deg(msk: Skeleton3D, thigh: String, shin: String) -> float:
-	var th: int = msk.find_bone(thigh)
-	var sh: int = msk.find_bone(shin)
-	if th < 0 or sh < 0:
+	var lp := _leg_pivots(msk, thigh, shin)
+	if lp.is_empty():
 		return -1.0
-	var thigh_dir: Vector3 = JW.engine_bone_tip_world(msk, th) - JW.engine_bone_origin_world(msk, th)
-	var shin_dir: Vector3 = JW.engine_bone_tip_world(msk, sh) - JW.engine_bone_origin_world(msk, sh)
-	if thigh_dir.length_squared() < 1e-8 or shin_dir.length_squared() < 1e-8:
+	var up: Vector3 = lp.hip - lp.knee
+	var down: Vector3 = lp.ankle - lp.knee
+	if up.length_squared() < 1e-8 or down.length_squared() < 1e-8:
 		return -1.0
-	return rad_to_deg(thigh_dir.angle_to(-shin_dir.normalized()))
+	return rad_to_deg(up.angle_to(down))
 
 
 func _leg_snapshot(vis) -> Dictionary:
@@ -361,6 +420,12 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 		"standing_neutral":
 			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
+			var flex_l_s := _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN)
+			var flex_r_s := _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN)
+			if flex_l_s < 178.0 or flex_r_s < 178.0:
+				checks.append(
+					"FAIL standing knee not straight (L=%.2f R=%.2f deg)" % [flex_l_s, flex_r_s]
+				)
 			if absf(ll.ankle.y - rl.ankle.y) > 0.05:
 				checks.append("FAIL ankle Y uneven (L=%.3f R=%.3f)" % [ll.ankle.y, rl.ankle.y])
 			if absf(ll.hip.y - rl.hip.y) > 0.05:
@@ -388,28 +453,67 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 				checks.append("FAIL L foot not planted (ankle Y %.3f vs %.3f)" % [ll.ankle.y, la0])
 			if absf(rl.ankle.y - ra0) > 0.05:
 				checks.append("FAIL R foot not planted (ankle Y %.3f vs %.3f)" % [rl.ankle.y, ra0])
+			var pitch_c: float = _head_pitch_deg(msk)
+			if pitch_c > -33.0 or pitch_c < -57.0:
+				checks.append(
+					"FAIL crouch head not upright (~-45 deg, head_pitch_deg=%.2f)" % pitch_c
+				)
+			var head_y: float = JW.engine_bone_tip_world(msk, msk.find_bone(MESH_HEAD)).y
+			var head_y0: float = float(baseline_mesh.get("head", Vector3.ZERO).y)
+			if head_y < head_y0 - 0.35:
+				checks.append("FAIL crouch head dropped too far (Y %.3f vs %.3f)" % [head_y, head_y0])
+			if absf(la.sh.y - ra.sh.y) > 0.08:
+				checks.append("FAIL crouch shoulder Y uneven (L=%.3f R=%.3f)" % [la.sh.y, ra.sh.y])
+			if la.sh.z < -0.12 or ra.sh.z < -0.12:
+				checks.append(
+					"FAIL crouch shoulders thrust forward (L_z=%.3f R_z=%.3f)" % [la.sh.z, ra.sh.z]
+				)
 		"lift_left_leg":
 			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var bl: Dictionary = baseline_legs.get("L", {})
 			if bl.has("ankle") and ll.ankle.y <= (bl["ankle"] as Vector3).y + 0.12:
 				checks.append("FAIL L ankle did not lift from baseline")
+			var pose_k: float = _knee_flex_pose(psk, "left_upper_leg", "left_lower_leg")
+			var mesh_k: float = _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN)
+			if mesh_k > pose_k + 25.0:
+				checks.append(
+					"FAIL L knee too straight on lift (pose=%.1f mesh=%.1f deg)" % [pose_k, mesh_k]
+				)
 			var pd: Vector3 = JW.engine_segment_dir(psk, "left_upper_leg")
 			var md: Vector3 = (ll.knee - ll.hip).normalized()
 			if pd.dot(md) < 0.92:
 				checks.append("FAIL L mesh thigh dir mismatch pose (dot=%.2f)" % pd.dot(md))
 			if pd.dot(Vector3.DOWN) > 0.92:
 				checks.append("FAIL L pose thigh still pointing down")
+			var rs: Dictionary = _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
+			var rsb: Dictionary = baseline_legs.get("R", {})
+			if rsb.has("ankle") and absf(rs.ankle.y - (rsb["ankle"] as Vector3).y) > 0.05:
+				checks.append("FAIL support R ankle left standing height (%.3f vs %.3f)" % [rs.ankle.y, (rsb["ankle"] as Vector3).y])
+			if _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN) > 165.0:
+				checks.append("FAIL L knee not bent on lift")
 		"lift_right_leg":
 			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
 			var br: Dictionary = baseline_legs.get("R", {})
 			if br.has("ankle") and rl.ankle.y <= (br["ankle"] as Vector3).y + 0.12:
 				checks.append("FAIL R ankle did not lift from baseline")
+			var pose_k_r: float = _knee_flex_pose(psk, "right_upper_leg", "right_lower_leg")
+			var mesh_k_r: float = _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN)
+			if mesh_k_r > pose_k_r + 25.0:
+				checks.append(
+					"FAIL R knee too straight on lift (pose=%.1f mesh=%.1f deg)" % [pose_k_r, mesh_k_r]
+				)
 			var pd_r: Vector3 = JW.engine_segment_dir(psk, "right_upper_leg")
 			var md_r: Vector3 = (rl.knee - rl.hip).normalized()
 			if pd_r.dot(md_r) < 0.92:
 				checks.append("FAIL R mesh thigh dir mismatch pose (dot=%.2f)" % pd_r.dot(md_r))
 			if pd_r.dot(Vector3.DOWN) > 0.92:
 				checks.append("FAIL R pose thigh still pointing down")
+			var ls: Dictionary = _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
+			var lsb: Dictionary = baseline_legs.get("L", {})
+			if lsb.has("ankle") and absf(ls.ankle.y - (lsb["ankle"] as Vector3).y) > 0.05:
+				checks.append("FAIL support L ankle left standing height (%.3f vs %.3f)" % [ls.ankle.y, (lsb["ankle"] as Vector3).y])
+			if _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN) > 165.0:
+				checks.append("FAIL R knee not bent on lift")
 	if checks.is_empty():
 		_out.append("  CHECK ok")
 	else:
