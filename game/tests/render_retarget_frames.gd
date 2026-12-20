@@ -62,20 +62,74 @@ func _mesh_bones(sk: Skeleton3D) -> Array[String]:
 	return out
 
 
-func _project(cam: Camera3D, world: Vector3) -> Vector2:
+func _world_to_cam_xy(cam: Camera3D, world: Vector3) -> Vector2:
 	var local: Vector3 = cam.global_transform.affine_inverse() * world
 	if local.z >= -0.04:
+		return Vector2(-1000.0, -1000.0)
+	return Vector2(local.x, local.y)
+
+
+func _fit_camera_xy(cam: Camera3D, sk: Skeleton3D) -> Dictionary:
+	const MARGIN: float = 0.18
+	const MIN_HALF_SPAN: float = 0.42
+	var min_x: float = INF
+	var max_x: float = -INF
+	var min_y: float = INF
+	var max_y: float = -INF
+	var hit: int = 0
+	for bone in _mesh_bones(sk):
+		var bid := sk.find_bone(bone)
+		if bid < 0:
+			continue
+		for world in [
+			JW.engine_bone_origin_world(sk, bid),
+			JW.engine_bone_tip_world(sk, bid),
+		]:
+			var xy := _world_to_cam_xy(cam, world)
+			if xy.x < -500.0:
+				continue
+			min_x = minf(min_x, xy.x)
+			max_x = maxf(max_x, xy.x)
+			min_y = minf(min_y, xy.y)
+			max_y = maxf(max_y, xy.y)
+			hit += 1
+	if hit < 4:
+		return {"ok": false}
+	var cx: float = (min_x + max_x) * 0.5
+	var cy: float = (min_y + max_y) * 0.5
+	var half_w: float = maxf((max_x - min_x) * 0.5, 0.08) * (1.0 + MARGIN)
+	var half_h: float = maxf((max_y - min_y) * 0.5, 0.08) * (1.0 + MARGIN)
+	var half_span: float = maxf(maxf(half_w, half_h), MIN_HALF_SPAN)
+	return {"ok": true, "cx": cx, "cy": cy, "half_span": half_span}
+
+
+func _project_fit(cam: Camera3D, world: Vector3, fit: Dictionary) -> Vector2:
+	var xy := _world_to_cam_xy(cam, world)
+	if xy.x < -500.0 or not bool(fit.get("ok", false)):
 		return Vector2(-1000, -1000)
-	var depth: float = -local.z
-	var fov_rad: float = deg_to_rad(cam.fov)
-	var h_half: float = tan(fov_rad * 0.5)
-	var w_half: float = h_half * (float(PANEL.x) / float(PANEL.y))
-	var nx: float = local.x / (depth * w_half)
-	var ny: float = local.y / (depth * h_half)
+	var nx: float = (xy.x - float(fit["cx"])) / float(fit["half_span"])
+	var ny: float = (xy.y - float(fit["cy"])) / float(fit["half_span"])
 	return Vector2(
-		int((nx * 0.5 + 0.5) * float(PANEL.x - 1)),
-		int((-ny * 0.5 + 0.5) * float(PANEL.y - 1))
+		(nx * 0.5 + 0.5) * float(PANEL.x - 1),
+		(-ny * 0.5 + 0.5) * float(PANEL.y - 1)
 	)
+
+
+func _bone_pixel_bounds(img: Image) -> Dictionary:
+	var min_x: int = img.get_width()
+	var min_y: int = img.get_height()
+	var max_x: int = -1
+	var max_y: int = -1
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).r > 0.55:
+				min_x = mini(min_x, x)
+				min_y = mini(min_y, y)
+				max_x = maxi(max_x, x)
+				max_y = maxi(max_y, y)
+	if max_x < 0:
+		return {}
+	return {"min_x": min_x, "min_y": min_y, "max_x": max_x, "max_y": max_y}
 
 
 func _line(img: Image, a: Vector2, b: Vector2, col: Color, w: int) -> void:
@@ -92,20 +146,30 @@ func _line(img: Image, a: Vector2, b: Vector2, col: Color, w: int) -> void:
 					img.set_pixel(x2, y2, col)
 
 
-func _paint_mesh(img: Image, vis, cam: Camera3D) -> void:
+func _paint_mesh(img: Image, vis, cam: Camera3D) -> Dictionary:
 	img.fill(Color(0.09, 0.1, 0.13))
 	var sk: Skeleton3D = vis.get_display_skeleton()
 	if sk == null:
-		return
+		return {"ok": false}
 	JW.flush_skeleton(sk)
+	var fit := _fit_camera_xy(cam, sk)
+	if not bool(fit.get("ok", false)):
+		return {"ok": false}
 	var col := Color(0.94, 0.78, 0.5)
+	var drawn: int = 0
 	for bone in _mesh_bones(sk):
 		var bid := sk.find_bone(bone)
 		if bid < 0:
 			continue
 		var a: Vector3 = JW.engine_bone_origin_world(sk, bid)
 		var b: Vector3 = JW.engine_bone_tip_world(sk, bid)
-		_line(img, _project(cam, a), _project(cam, b), col, 5)
+		var pa := _project_fit(cam, a, fit)
+		var pb := _project_fit(cam, b, fit)
+		if pa.x < -500.0 or pb.x < -500.0:
+			continue
+		_line(img, pa, pb, col, 4)
+		drawn += 1
+	return {"ok": drawn > 0, "fit": fit, "segments": drawn}
 
 
 func _pkt(lm: Dictionary):
@@ -183,19 +247,36 @@ func _render_one(spec: Dictionary, out_dir: String) -> String:
 		await get_tree().process_frame
 	_sync_display(vis)
 	var img := Image.create(PANEL.x, PANEL.y, false, Image.FORMAT_RGB8)
-	_paint_mesh(img, vis, cam)
-	var peak := 0.0
-	for x in range(0, img.get_width(), 24):
-		for y in range(0, img.get_height(), 24):
-			peak = maxf(peak, img.get_pixel(x, y).r)
-	if peak < 0.2:
+	var paint := _paint_mesh(img, vis, cam)
+	if not bool(paint.get("ok", false)):
 		rig.queue_free()
-		return "orthographic frame empty (peak=%.3f)" % peak
+		return "orthographic frame empty / fit failed"
+	var bounds := _bone_pixel_bounds(img)
+	if bounds.is_empty():
+		rig.queue_free()
+		return "no bone pixels on frame"
+	var margin_px: float = minf(
+		minf(float(bounds.min_x), float(bounds.min_y)),
+		minf(float(PANEL.x - 1 - bounds.max_x), float(PANEL.y - 1 - bounds.max_y)),
+	)
+	if margin_px < 12.0:
+		rig.queue_free()
+		return "figure not fully framed (margin_px=%.1f bounds=%s)" % [margin_px, bounds]
 	var path := out_dir.path_join(spec["file"])
 	if img.save_png(path) != OK:
 		rig.queue_free()
 		return "save_png failed"
-	print("saved %s bytes=%d" % [path, FileAccess.get_file_as_bytes(path).size()])
+	var fit: Dictionary = paint["fit"]
+	print(
+		"saved %s bytes=%d segments=%d half_span=%.3f bounds=%s"
+		% [
+			path,
+			FileAccess.get_file_as_bytes(path).size(),
+			int(paint["segments"]),
+			float(fit["half_span"]),
+			bounds,
+		]
+	)
 	driver.set_probe_stream_override(false)
 	rig.queue_free()
 	return ""
