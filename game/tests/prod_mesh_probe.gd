@@ -59,7 +59,14 @@ func _flush() -> void:
 	var path := OS.get_environment("PROBE_OUT")
 	if path.is_empty():
 		return
-	var f := FileAccess.open(path, FileAccess.WRITE)
+	var mode := FileAccess.WRITE_READ
+	if FileAccess.file_exists(path):
+		mode = FileAccess.READ_WRITE
+	var f := FileAccess.open(path, mode)
+	if f == null:
+		return
+	if mode == FileAccess.READ_WRITE:
+		f.seek_end()
 	for line in _out:
 		f.store_line(line)
 	f.close()
@@ -96,7 +103,7 @@ func _pose_lm(spec: Dictionary, cal_lm: Dictionary) -> Dictionary:
 		"raise_right": return Fixtures.raise_right_shoulder(cal_lm)
 		"bend_left_elbow": return Fixtures.bend_left_elbow(cal_lm)
 		"bend_right_elbow": return Fixtures.bend_right_elbow(cal_lm)
-		"head_tilt": return Fixtures.with_head_tilt(cal_lm, 0.4)
+		"head_tilt": return Fixtures.with_head_tilt(cal_lm, 0.55)
 		"crouch": return Fixtures.crouch_standing(cal_lm)
 		"lift_left": return Fixtures.lift_left_leg(cal_lm)
 		"lift_right": return Fixtures.lift_right_leg(cal_lm)
@@ -203,9 +210,17 @@ func _mesh_metrics_snapshot(vis) -> Dictionary:
 	var ra := _arm_pivots(msk, MESH_R_UA, MESH_R_FA)
 	var hid: int = msk.find_bone(MESH_HEAD)
 	var head: Vector3 = JW.engine_bone_tip_world(msk, hid) if hid >= 0 else Vector3.ZERO
+	var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
+	var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
+	var sh_y: float = 0.0
+	if not la.is_empty() and not ra.is_empty():
+		sh_y = maxf(la.sh.y, ra.sh.y)
 	return {
 		"head": head,
 		"head_pitch": _head_pitch_deg(msk),
+		"shoulder_y": sh_y,
+		"L_ankle_y": ll.ankle.y if not ll.is_empty() else 0.0,
+		"R_ankle_y": rl.ankle.y if not rl.is_empty() else 0.0,
 		"L_wr_el": la.wr.distance_to(la.el) if not la.is_empty() else 0.0,
 		"R_wr_el": ra.wr.distance_to(ra.el) if not ra.is_empty() else 0.0,
 		"L_flex": _elbow_flex_deg(msk, MESH_L_UA, MESH_L_FA),
@@ -251,6 +266,11 @@ func _log_pivots(vis, driver) -> void:
 	if not ra.is_empty():
 		_out.append("  R_shoulder=%s R_elbow=%s R_wrist=%s" % [_v3(ra.sh), _v3(ra.el), _v3(ra.wr)])
 	_out.append("  head=%s" % _v3(head))
+	_out.append("  head_pitch_deg=%.2f" % _head_pitch_deg(msk))
+	if not la.is_empty():
+		_out.append("  L_elbow_flex_deg=%.2f" % _elbow_flex_deg(msk, MESH_L_UA, MESH_L_FA))
+	if not ra.is_empty():
+		_out.append("  R_elbow_flex_deg=%.2f" % _elbow_flex_deg(msk, MESH_R_UA, MESH_R_FA))
 	if not ll.is_empty():
 		_out.append(
 			"  L_thigh_o=%s L_knee=%s L_ankle=%s L_knee_flex_deg=%.2f" % [
@@ -307,12 +327,30 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mes
 			var pitch: float = _head_pitch_deg(msk)
 			var pitch0: float = float(baseline_mesh.get("head_pitch", pitch))
 			if absf(pitch - pitch0) < 5.0:
-				checks.append("FAIL head pitch unchanged (%.2f vs %.2f deg)" % [pitch, pitch0])
+				checks.append("FAIL head pitch delta too small (%.2f vs %.2f deg)" % [pitch, pitch0])
+		"standing_neutral":
+			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
+			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
+			if absf(ll.ankle.y - rl.ankle.y) > 0.05:
+				checks.append("FAIL ankle Y uneven (L=%.3f R=%.3f)" % [ll.ankle.y, rl.ankle.y])
 		"crouch":
 			var flex_l := _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var flex_r := _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN)
 			if flex_l < 25.0 or flex_r < 25.0:
 				checks.append("FAIL knee flex too straight (L=%.1f R=%.1f deg)" % [flex_l, flex_r])
+			if flex_l > 165.0 or flex_r > 165.0:
+				checks.append("FAIL knee not bent for crouch (L=%.1f R=%.1f deg)" % [flex_l, flex_r])
+			var sh0: float = float(baseline_mesh.get("shoulder_y", la.sh.y))
+			if la.sh.y > sh0 - 0.06:
+				checks.append("FAIL torso did not lower (shY=%.3f baseline=%.3f)" % [la.sh.y, sh0])
+			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
+			var rl := _leg_pivots(msk, MESH_R_THIGH, MESH_R_SHIN)
+			var la0: float = float(baseline_mesh.get("L_ankle_y", ll.ankle.y))
+			var ra0: float = float(baseline_mesh.get("R_ankle_y", rl.ankle.y))
+			if absf(ll.ankle.y - la0) > 0.05:
+				checks.append("FAIL L foot not planted (ankle Y %.3f vs %.3f)" % [ll.ankle.y, la0])
+			if absf(rl.ankle.y - ra0) > 0.05:
+				checks.append("FAIL R foot not planted (ankle Y %.3f vs %.3f)" % [rl.ankle.y, ra0])
 		"lift_left_leg":
 			var ll := _leg_pivots(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var bl: Dictionary = baseline_legs.get("L", {})

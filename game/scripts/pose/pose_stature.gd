@@ -95,6 +95,8 @@ static func is_standing(positions: Dictionary) -> bool:
 	if not positions.has("left_knee") or not positions.has("left_hip"):
 		return false
 	var knee_drop: float = positions["left_hip"].y - positions["left_knee"].y
+	if _crouch_standing(positions):
+		return true
 	if knee_drop < MAX_KNEE_HIP_DROP:
 		return false
 	if positions.has("head") and positions.has("root"):
@@ -148,6 +150,15 @@ static func _single_leg_lift_standing(positions: Dictionary) -> bool:
 				continue
 		return true
 	return false
+
+
+static func _crouch_standing(positions: Dictionary) -> bool:
+	if not positions.has("left_hip") or not positions.has("left_knee"):
+		return false
+	if not _leg_vertical(positions, "left") or not _leg_vertical(positions, "right"):
+		return false
+	var knee_drop: float = (positions["left_hip"] as Vector3).y - (positions["left_knee"] as Vector3).y
+	return knee_drop >= 0.14 and knee_drop <= MAX_KNEE_HIP_DROP + 0.08
 
 
 static func _leg_vertical(positions: Dictionary, side: String) -> bool:

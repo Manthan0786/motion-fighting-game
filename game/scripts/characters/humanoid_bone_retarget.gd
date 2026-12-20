@@ -62,6 +62,8 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 		return
 	var blend := clampf(display_blend, 0.0, 1.0)
 	JointWorldRes.flush_skeleton(pose_sk)
+	if _mesh_should_drive_pelvis(pose_sk):
+		_apply_mesh_pelvis_from_pose_hips(pose_sk, mesh_sk, blend)
 	for mesh_name in MODEL_TO_POSE.keys():
 		var pose_name: String = MODEL_TO_POSE[mesh_name]
 		var pid := pose_sk.find_bone(pose_name)
@@ -89,9 +91,118 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 			mesh_sk.set_bone_pose_rotation(mid, _clamp_twist_from_idle(idle_q, posed, max_twist))
 	for mid in range(mesh_sk.get_bone_count()):
 		mesh_sk.force_update_bone_child_transform(mid)
+	if not _mesh_should_drive_pelvis(pose_sk):
+		_apply_mesh_bent_legs_ik(pose_sk, mesh_sk, blend)
+		for mid in range(mesh_sk.get_bone_count()):
+			mesh_sk.force_update_bone_child_transform(mid)
 
 
-## Aim mesh bind rest axis at posed segment direction; carry twist from pose about rest axis.
+static func _apply_mesh_bent_legs_ik(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float) -> void:
+	var chains: Array = [
+		["left_upper_leg", "left_lower_leg", "leg_joint_L_1", "leg_joint_L_2"],
+		["right_upper_leg", "right_lower_leg", "leg_joint_R_1", "leg_joint_R_2"],
+	]
+	JointWorldRes.flush_skeleton(pose_sk)
+	for chain in chains:
+		var pu := pose_sk.find_bone(chain[0])
+		var pl := pose_sk.find_bone(chain[1])
+		var mt := mesh_sk.find_bone(chain[2])
+		var ms := mesh_sk.find_bone(chain[3])
+		if pu < 0 or pl < 0 or mt < 0 or ms < 0:
+			continue
+		var knee_goal: Vector3 = JointWorldRes.engine_bone_tip_world(pose_sk, pu)
+		var ankle_goal: Vector3 = JointWorldRes.engine_bone_tip_world(pose_sk, pl)
+		var hip_w: Vector3 = JointWorldRes.engine_bone_origin_world(mesh_sk, mt)
+		var thigh_len: float = mesh_sk.get_bone_rest(mt).origin.length()
+		var shin_len: float = mesh_sk.get_bone_rest(ms).origin.length()
+		var knee_w: Vector3 = _two_bone_knee(hip_w, ankle_goal, knee_goal, thigh_len, shin_len)
+		_aim_mesh_bone_at(mesh_sk, chain[2], knee_w, hip_w, blend)
+		JointWorldRes.flush_skeleton(mesh_sk)
+		mesh_sk.force_update_bone_child_transform(mt)
+		var knee_o: Vector3 = JointWorldRes.engine_bone_tip_world(mesh_sk, mt)
+		_aim_mesh_bone_at(mesh_sk, chain[3], ankle_goal, knee_o, blend)
+		mesh_sk.force_update_bone_child_transform(ms)
+
+
+static func _aim_mesh_bone_at(
+	mesh_sk: Skeleton3D, mesh_name: String, goal_w: Vector3, origin_w: Vector3, blend: float
+) -> void:
+	var mid := mesh_sk.find_bone(mesh_name)
+	if mid < 0:
+		return
+	var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
+	var idle_e: Vector3 = MESH_IDLE_OFFSET.get(mesh_name, Vector3.ZERO)
+	var idle_q := rest_q * Quaternion.from_euler(idle_e)
+	var mesh_axis := RigSpaceRes.rest_axis_parent_local(mesh_sk, mid)
+	var dir_w := goal_w - origin_w
+	if dir_w.length_squared() < 1e-8 or mesh_axis.length_squared() < 1e-8:
+		return
+	var parent_basis := _mesh_parent_global_basis(mesh_sk, mid)
+	var target_local := RigSpaceRes.direction_in_parent_space(dir_w.normalized(), parent_basis)
+	if target_local.length_squared() < 1e-8:
+		return
+	var q_track := _quat_from_to(mesh_axis, target_local)
+	var posed: Quaternion = idle_q.slerp(q_track, blend) if blend < 0.99 else q_track
+	if blend >= 0.99:
+		mesh_sk.set_bone_pose_rotation(mid, posed)
+	else:
+		mesh_sk.set_bone_pose_rotation(
+			mid, _clamp_twist_from_idle(idle_q, posed, DISPLAY_MAX_TWIST_DEG)
+		)
+
+
+static func _two_bone_knee(
+	hip_w: Vector3, ankle_w: Vector3, knee_hint: Vector3, thigh_len: float, shin_len: float
+) -> Vector3:
+	var ht: Vector3 = ankle_w - hip_w
+	var dist: float = ht.length()
+	dist = clampf(dist, absf(thigh_len - shin_len) + 0.001, thigh_len + shin_len - 0.001)
+	var ex: Vector3 = ht / dist
+	var to_hint: Vector3 = knee_hint - hip_w
+	var bend: Vector3 = to_hint - ex * to_hint.dot(ex)
+	if bend.length_squared() < 1e-8:
+		bend = Vector3.UP if absf(ex.dot(Vector3.UP)) < 0.95 else Vector3.FORWARD
+	bend = bend.normalized()
+	var cos_a: float = (thigh_len * thigh_len - shin_len * shin_len + dist * dist) / (2.0 * thigh_len * dist)
+	cos_a = clampf(cos_a, -1.0, 1.0)
+	var sin_a: float = sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+	return hip_w + ex * (thigh_len * cos_a) + bend * (thigh_len * sin_a)
+
+
+static func _mesh_should_drive_pelvis(pose_sk: Skeleton3D) -> bool:
+	var thigh := JointWorldRes.engine_segment_dir(pose_sk, "left_upper_leg")
+	var shin := JointWorldRes.engine_segment_dir(pose_sk, "left_lower_leg")
+	if thigh.length_squared() < 1e-6 or shin.length_squared() < 1e-6:
+		return false
+	if thigh.dot(Vector3.DOWN) < 0.72:
+		return false
+	# Bent knees (crouch): pelvis global copy fights the spine solve.
+	if thigh.angle_to(shin) > deg_to_rad(8.0):
+		return false
+	return true
+
+
+static func _apply_mesh_pelvis_from_pose_hips(
+	pose_sk: Skeleton3D, mesh_sk: Skeleton3D, blend: float
+) -> void:
+	const PELVIS_MESH := "Skeleton_torso_joint_1"
+	const PELVIS_POSE := "hips"
+	var mid := mesh_sk.find_bone(PELVIS_MESH)
+	var pid := pose_sk.find_bone(PELVIS_POSE)
+	if mid < 0 or pid < 0:
+		return
+	var rest_q := mesh_sk.get_bone_rest(mid).basis.get_rotation_quaternion()
+	var q_track := _mesh_oriented_rotation_from_pose_global(pose_sk, pid, mesh_sk, mid)
+	var posed: Quaternion = rest_q.slerp(q_track, blend) if blend < 0.99 else q_track
+	if blend >= 0.99:
+		mesh_sk.set_bone_pose_rotation(mid, posed)
+	else:
+		mesh_sk.set_bone_pose_rotation(
+			mid, _clamp_twist_from_idle(rest_q, posed, DISPLAY_MAX_TWIST_DEG)
+		)
+	mesh_sk.force_update_bone_child_transform(mid)
+
+
 static func _mesh_rotation_from_pose_bone(
 	pose_sk: Skeleton3D,
 	pose_id: int,
@@ -115,12 +226,14 @@ static func _mesh_rotation_from_pose_bone(
 		q_swing = _quat_from_to(mesh_axis, -target_local)
 	if pose_axis.length_squared() < 0.0001:
 		return q_swing
+	if pose_name.contains("leg"):
+		return q_swing
 	var q_bind := _quat_from_to(pose_axis, mesh_axis)
 	var q_twist := _extract_twist(q_pose, pose_axis)
 	return q_swing * q_bind * q_twist * q_bind.inverse()
 
 
-static func _mesh_head_rotation_from_pose(
+static func _mesh_oriented_rotation_from_pose_global(
 	pose_sk: Skeleton3D,
 	pose_id: int,
 	mesh_sk: Skeleton3D,
