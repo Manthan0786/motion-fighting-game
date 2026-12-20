@@ -76,13 +76,19 @@ static func raise_right_shoulder(base: Dictionary, dy: float = 0.38) -> Dictiona
 
 static func bend_left_elbow(base: Dictionary) -> Dictionary:
 	var p := base.duplicate(true)
-	p["left_wrist"] = (p["left_wrist"] as Vector3) + Vector3(0.1, -0.24, 0.06)
+	var s: Vector3 = p["left_shoulder"] as Vector3
+	var e: Vector3 = p["left_elbow"] as Vector3
+	var upper: Vector3 = (e - s).normalized()
+	p["left_wrist"] = e + upper * 0.085
 	return p
 
 
 static func bend_right_elbow(base: Dictionary) -> Dictionary:
 	var p := base.duplicate(true)
-	p["right_wrist"] = (p["right_wrist"] as Vector3) + Vector3(-0.1, -0.24, 0.06)
+	var s: Vector3 = p["right_shoulder"] as Vector3
+	var e: Vector3 = p["right_elbow"] as Vector3
+	var upper: Vector3 = (e - s).normalized()
+	p["right_wrist"] = e + upper * 0.085
 	return p
 
 

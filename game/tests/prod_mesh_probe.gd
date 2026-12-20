@@ -31,6 +31,7 @@ const MESH_R_SHIN := "leg_joint_R_2"
 var _out: PackedStringArray = []
 var _seq: int = 1
 var _baseline_legs: Dictionary = {}
+var _case_baseline: Dictionary = {}
 
 
 func _ready() -> void:
@@ -119,10 +120,13 @@ func _run_case(bus: Node, spec: Dictionary) -> void:
 		rig.queue_free()
 		return
 	var pose_lm := _pose_lm(spec, cal_lm)
-	for _i in 22:
+	for _i in 70:
 		await _tick(bus, cal_lm)
-	_out.append("--- %s baseline_post_C ---" % spec["name"])
+	for _i in 30:
+		await get_tree().process_frame
+	_out.append("--- %s baseline_settled_cal ---" % spec["name"])
 	_baseline_legs = _leg_snapshot(vis)
+	_case_baseline = _mesh_metrics_snapshot(vis)
 	_log_pivots(vis, driver)
 	_out.append("--- %s after_pose stream ---" % spec["name"])
 	for _i in 82:
@@ -131,7 +135,7 @@ func _run_case(bus: Node, spec: Dictionary) -> void:
 	var prof := Stature.tracking_profile(Stature.enrich_landmarks(pose_lm))
 	_out.append("  tracking_mode=%s" % prof.get("mode", "?"))
 	_log_pivots(vis, driver)
-	_run_checks(spec["name"], vis, _baseline_legs)
+	_run_checks(spec["name"], vis, _baseline_legs, _case_baseline)
 	rig.queue_free()
 
 
@@ -165,6 +169,47 @@ func _leg_pivots(msk: Skeleton3D, thigh: String, shin: String) -> Dictionary:
 		"hip": JW.engine_bone_origin_world(msk, th),
 		"knee": JW.engine_bone_tip_world(msk, th),
 		"ankle": JW.engine_bone_tip_world(msk, sh),
+	}
+
+
+func _elbow_flex_deg(msk: Skeleton3D, ua_name: String, fa_name: String) -> float:
+	var ua: int = msk.find_bone(ua_name)
+	var fa: int = msk.find_bone(fa_name)
+	if ua < 0 or fa < 0:
+		return -1.0
+	var upper: Vector3 = JW.engine_bone_tip_world(msk, ua) - JW.engine_bone_origin_world(msk, ua)
+	var fore: Vector3 = JW.engine_bone_tip_world(msk, fa) - JW.engine_bone_origin_world(msk, fa)
+	if upper.length_squared() < 1e-8 or fore.length_squared() < 1e-8:
+		return -1.0
+	var interior: float = rad_to_deg(upper.normalized().angle_to(fore.normalized()))
+	return 180.0 - interior
+
+
+func _head_pitch_deg(msk: Skeleton3D) -> float:
+	var neck: int = msk.find_bone("Skeleton_neck_joint_1")
+	var head_b: int = msk.find_bone(MESH_HEAD)
+	if neck < 0 or head_b < 0:
+		return -1.0
+	var d: Vector3 = JW.engine_bone_tip_world(msk, head_b) - JW.engine_bone_origin_world(msk, neck)
+	if d.length_squared() < 1e-8:
+		return -1.0
+	return rad_to_deg(Vector3.UP.angle_to(d.normalized()))
+
+
+func _mesh_metrics_snapshot(vis) -> Dictionary:
+	var msk: Skeleton3D = vis.get_display_skeleton()
+	JW.flush_skeleton(msk)
+	var la := _arm_pivots(msk, MESH_L_UA, MESH_L_FA)
+	var ra := _arm_pivots(msk, MESH_R_UA, MESH_R_FA)
+	var hid: int = msk.find_bone(MESH_HEAD)
+	var head: Vector3 = JW.engine_bone_tip_world(msk, hid) if hid >= 0 else Vector3.ZERO
+	return {
+		"head": head,
+		"head_pitch": _head_pitch_deg(msk),
+		"L_wr_el": la.wr.distance_to(la.el) if not la.is_empty() else 0.0,
+		"R_wr_el": ra.wr.distance_to(ra.el) if not ra.is_empty() else 0.0,
+		"L_flex": _elbow_flex_deg(msk, MESH_L_UA, MESH_L_FA),
+		"R_flex": _elbow_flex_deg(msk, MESH_R_UA, MESH_R_FA),
 	}
 
 
@@ -220,7 +265,7 @@ func _log_pivots(vis, driver) -> void:
 		)
 
 
-func _run_checks(case_name: String, vis, baseline_legs: Dictionary) -> void:
+func _run_checks(case_name: String, vis, baseline_legs: Dictionary, baseline_mesh: Dictionary) -> void:
 	var msk: Skeleton3D = vis.get_display_skeleton()
 	var psk: Skeleton3D = vis.get_pose_skeleton()
 	JW.flush_skeleton(psk)
@@ -233,8 +278,15 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary) -> void:
 				checks.append("FAIL L_elbow not below L_shoulder")
 			if ra.el.y >= ra.sh.y - 0.015:
 				checks.append("FAIL R_elbow not below R_shoulder")
-			if la.wr.y > la.el.y + 0.05:
-				checks.append("FAIL L_wrist above elbow (arm not down)")
+			var sh_y: float = maxf(la.sh.y, ra.sh.y)
+			var hid: int = msk.find_bone(MESH_HEAD)
+			var head_y: float = JW.engine_bone_tip_world(msk, hid).y if hid >= 0 else 0.0
+			if head_y <= sh_y + 0.04:
+				checks.append("FAIL head not above shoulders (headY=%.3f shY=%.3f)" % [head_y, sh_y])
+			if la.wr.y > la.el.y - 0.02:
+				checks.append("FAIL L wrist not below elbow")
+			if ra.wr.y > ra.el.y - 0.02:
+				checks.append("FAIL R wrist not below elbow")
 		"left_raise_seated":
 			if la.el.y <= la.sh.y + 0.02:
 				checks.append("FAIL L_elbow not above L_shoulder")
@@ -242,13 +294,20 @@ func _run_checks(case_name: String, vis, baseline_legs: Dictionary) -> void:
 			if ra.el.y <= ra.sh.y + 0.02:
 				checks.append("FAIL R_elbow not above R_shoulder")
 		"left_elbow_bend":
-			if la.wr.distance_to(la.el) < 0.08:
-				checks.append("FAIL L forearm shortened")
-			if la.wr.y > la.el.y + 0.02:
-				checks.append("FAIL L wrist not at/below elbow on bend")
+			var flex_l: float = _elbow_flex_deg(msk, MESH_L_UA, MESH_L_FA)
+			var flex0_l: float = float(baseline_mesh.get("L_flex", 0.0))
+			if flex_l - flex0_l < 16.0:
+				checks.append("FAIL L elbow not bent enough (flex %.1f -> %.1f deg)" % [flex0_l, flex_l])
 		"right_elbow_bend":
-			if ra.wr.distance_to(ra.el) < 0.08:
-				checks.append("FAIL R forearm shortened")
+			var flex_r: float = _elbow_flex_deg(msk, MESH_R_UA, MESH_R_FA)
+			var flex0_r: float = float(baseline_mesh.get("R_flex", 0.0))
+			if flex_r - flex0_r < 16.0:
+				checks.append("FAIL R elbow not bent enough (flex %.1f -> %.1f deg)" % [flex0_r, flex_r])
+		"head_tilt":
+			var pitch: float = _head_pitch_deg(msk)
+			var pitch0: float = float(baseline_mesh.get("head_pitch", pitch))
+			if absf(pitch - pitch0) < 5.0:
+				checks.append("FAIL head pitch unchanged (%.2f vs %.2f deg)" % [pitch, pitch0])
 		"crouch":
 			var flex_l := _knee_flex_deg(msk, MESH_L_THIGH, MESH_L_SHIN)
 			var flex_r := _knee_flex_deg(msk, MESH_R_THIGH, MESH_R_SHIN)

@@ -73,12 +73,9 @@ static func apply_pose_to_display(pose_sk: Skeleton3D, mesh_sk: Skeleton3D, disp
 		var idle_q := rest_q * Quaternion.from_euler(idle_e)
 		var q_pose := pose_sk.get_bone_pose_rotation(pid)
 		var q_mapped: Quaternion
-		if pose_name == "head":
-			q_mapped = _mesh_head_rotation_from_pose(pose_sk, pid, mesh_sk, mid)
-		else:
-			q_mapped = _mesh_rotation_from_pose_bone(
-				pose_sk, pid, pose_name, mesh_sk, mid, q_pose
-			)
+		q_mapped = _mesh_rotation_from_pose_bone(
+			pose_sk, pid, pose_name, mesh_sk, mid, q_pose
+		)
 		var q_track := q_mapped
 		var posed: Quaternion = idle_q.slerp(q_track, blend)
 		if blend >= 0.99:

@@ -22,6 +22,8 @@ const LOWER_BODY_BONES: PackedStringArray = [
 @export var stable_speed_max: float = 0.28
 @export var max_bone_twist_deg: float = 58.0
 @export var seated_max_twist_deg: float = 42.0
+@export var arm_twist_deg: float = 98.0
+@export var head_neck_twist_deg: float = 72.0
 @export var stable_freeze_enabled: bool = false
 @export var stable_freeze_after_s: float = 1.2
 
@@ -159,7 +161,6 @@ func _solve_tracking_pose(
 		_snap_to_mirror_idle()
 		return
 	var t: float = clampf(blend, 0.0, 1.0)
-	var max_angle: float = _max_twist_rad(upper_only)
 	var basis_q: float = RigSpaceRes.basis_quality(char_basis)
 	for bone_name in RigSpaceRes.SOLVE_ORDER:
 		if not _bone_ids.has(bone_name):
@@ -180,6 +181,7 @@ func _solve_tracking_pose(
 		if rest_axis.length_squared() < 0.0001:
 			rest_axis = target_parent
 		var q_ref: Quaternion = _reference_local.get(bone_name, _idle_local[bone_name])
+		var max_angle: float = _max_twist_rad(upper_only, bone_name)
 		var q_aim := _clamped_from_to(rest_axis, target_parent, max_angle)
 		var bone_t: float = t
 		if bone_name == "head" or bone_name == "neck":
@@ -371,7 +373,11 @@ func _is_stable_full_body(positions: Dictionary) -> bool:
 	return true
 
 
-func _max_twist_rad(upper_only: bool) -> float:
+func _max_twist_rad(upper_only: bool, bone_name: String = "") -> float:
+	if bone_name.contains("upper_arm") or bone_name.contains("forearm"):
+		return deg_to_rad(arm_twist_deg)
+	if bone_name == "head" or bone_name == "neck":
+		return deg_to_rad(head_neck_twist_deg)
 	if upper_only:
 		return deg_to_rad(minf(max_bone_twist_deg, seated_max_twist_deg))
 	return deg_to_rad(max_bone_twist_deg)
@@ -415,7 +421,6 @@ func _align_reference_to_neutral_landmarks(
 	char_basis: Basis,
 ) -> void:
 	_reference_local.clear()
-	var max_angle: float = _max_twist_rad(upper_only)
 	for bone_name in RigSpaceRes.SOLVE_ORDER:
 		if not _bone_ids.has(bone_name):
 			continue
@@ -423,6 +428,7 @@ func _align_reference_to_neutral_landmarks(
 			_reference_local[bone_name] = _idle_local[bone_name]
 			_current_local[bone_name] = _idle_local[bone_name]
 			continue
+		var max_angle: float = _max_twist_rad(upper_only, bone_name)
 		var bone_id: int = _bone_ids[bone_name]
 		var seg := _segment_dir_global(bone_name, positions)
 		if seg.length_squared() < 0.0001:
