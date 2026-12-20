@@ -33,6 +33,11 @@ static func quality_report(positions: Dictionary) -> Dictionary:
 		out["mode"] = "full"
 		out["message"] = ""
 		out["ok"] = true
+	elif out["full_body"] and _single_leg_lift_standing(positions):
+		out["mode"] = "full"
+		out["standing"] = true
+		out["message"] = ""
+		out["ok"] = true
 	elif out["upper_body_ok"]:
 		out["mode"] = "upper_body"
 		out["ok"] = true
@@ -122,6 +127,27 @@ static func is_neutral_upper_body(positions: Dictionary, allow_seated_lap: bool 
 		if lw.y < hip_y - 0.35 or rw.y < hip_y - 0.35:
 			return false
 	return abs(lw.x - ls.x) < 0.55 and abs(rw.x - rs.x) < 0.55
+
+
+## One leg raised (knee above hip) while the other leg stays planted — still solve full skeleton.
+static func _single_leg_lift_standing(positions: Dictionary) -> bool:
+	for lifted in ["left", "right"]:
+		var support := "right" if lifted == "left" else "left"
+		var hip_k := "%s_hip" % lifted
+		var knee_k := "%s_knee" % lifted
+		if not positions.has(hip_k) or not positions.has(knee_k):
+			continue
+		var hip_y: float = (positions[hip_k] as Vector3).y
+		var knee_y: float = (positions[knee_k] as Vector3).y
+		if knee_y <= hip_y - 0.06:
+			continue
+		if not _leg_vertical(positions, support):
+			continue
+		if positions.has("head") and positions.has("root"):
+			if (positions["head"] as Vector3).y < (positions["root"] as Vector3).y + 0.55:
+				continue
+		return true
+	return false
 
 
 static func _leg_vertical(positions: Dictionary, side: String) -> bool:
